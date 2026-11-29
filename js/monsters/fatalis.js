@@ -3,9 +3,23 @@
  * 伝説の黒龍「ミラボレアス」3Dモデル・AI・テストクエスト登録（動作確認用・低火力調整版）
  */
 (function () {
+  // index.htmlを編集せずに同階層の追加モンスターファイルを自動読み込み
+  for (const file of ['garbango.js', 'tornagal.js']) {
+    if (!document.querySelector(`script[src*="${file}"]`)) {
+      const s = document.createElement('script');
+      s.src = `js/monsters/${file}`;
+      s.onload = () => {
+        const navQuest = document.getElementById('btn-nav-quest');
+        if (navQuest && navQuest.classList.contains('active')) {
+          navQuest.click();
+        }
+      };
+      document.body.appendChild(s);
+    }
+  }
+
   const DB = window.GAME_DB;
   const SCALE = 0.045;
-
   // ミラボレアス専用3Dモデル構築
   function buildFatalisMesh(m) {
     const group = new THREE.Group();
@@ -626,6 +640,22 @@
     desc: '3Dモデル化した黒龍ミラボレアスの動作・当たり判定・ブレス挙動を確認する演習クエスト（被ダメージ低め調整）。',
     targets: [
       { species: 'fatalis', spawnX: 980, spawnZ: 0, hpMult: 1.0, atkMult: 1.0 }
+    ]
+  });
+
+  // ☆1クエスト：岩猪竜 ガルバンゴ（「大地を穿つ牙」）
+  DB.registerQuest({
+    id: 'q_garbango_01',
+    vol: 1,
+    rank: '☆1',
+    title: '大地を穿つ牙',
+    tag: 'GARBANGO HUNT',
+    bgTheme: 'forest',
+    timeLimitSec: 600,
+    maxCarts: 3,
+    desc: '森の奥や岩場に棲む岩猪竜ガルバンゴの狩猟。地面を2回かいたら直線突進の合図。壁に激突させると大きな隙が生まれる。',
+    targets: [
+      { species: 'garbango', spawnX: 820, spawnZ: 0, hpMult: 1.0, atkMult: 1.0 }
     ]
   });
 })();

@@ -11,6 +11,39 @@
     hitstopTimer: 0
   };
 
+  // 肉質値 ⇔ 属性ダメージ倍率の対応表（50=1.5倍, 40=1.25倍, 30=等倍, 25=3/4倍, 10=1/4倍, ✕=0倍）
+  COMBAT.HITZONE_TO_MULT = {
+    50: 1.5,
+    40: 1.25,
+    30: 1.0,
+    25: 0.75,
+    10: 0.25,
+    0: 0,
+    '✕': 0,
+    '×': 0
+  };
+
+  // モンスターの weakness 値（肉質値または倍率）を実際の計算倍率に変換
+  COMBAT.resolveWeaknessMultiplier = function (val) {
+    if (val === undefined || val === null) return 1.0;
+    if (Object.prototype.hasOwnProperty.call(COMBAT.HITZONE_TO_MULT, val)) {
+      return COMBAT.HITZONE_TO_MULT[val];
+    }
+    if (typeof val === 'number') return val;
+    return 1.0;
+  };
+
+  // 表示用：倍率または肉質値から表に出す数値（50, 40, 30, 25, 10, ✕）を取得
+  COMBAT.getHitzoneDisplayValue = function (val) {
+    const mult = COMBAT.resolveWeaknessMultiplier(val);
+    if (mult >= 1.5) return '50';
+    if (mult >= 1.25) return '40';
+    if (mult >= 1.0) return '30';
+    if (mult >= 0.75) return '25';
+    if (mult > 0) return '10';
+    return '✕';
+  };
+
   COMBAT.nextSwingId = function () {
     return COMBAT.swingIdCounter++;
   };
@@ -85,7 +118,8 @@
 
     let elemDmg = 0;
     if (elemType !== 'none' && elemVal > 0) {
-      const weakMult = (monster.weakness && monster.weakness[elemType]) || 1.0;
+      const rawWeak = monster.weakness ? monster.weakness[elemType] : undefined;
+      const weakMult = COMBAT.resolveWeaknessMultiplier(rawWeak);
       elemDmg = (elemVal * 0.35) * weakMult * stats.elemBonus;
     }
 

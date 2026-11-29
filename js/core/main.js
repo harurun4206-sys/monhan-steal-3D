@@ -229,8 +229,8 @@
       card.className = 'quest-card';
       card.innerHTML = `
         <div>
-          <div class="quest-vol">Vol.${q.vol} ｜ ${q.rank} ${cleared ? '✅ CLEAR' : ''}</div>
-          <div class="quest-title">${q.title}</div>
+          <div class="quest-title">${q.title} ${cleared ? '✅ CLEAR' : ''}</div>
+          <div class="quest-vol" style="margin: 3px 0 6px;">${q.rank}</div>
           <div class="quest-desc">${q.desc}</div>
         </div>
         <button class="btn primary">クエスト出発</button>
@@ -501,6 +501,59 @@
         slot.innerHTML = `<span style="color:#6b7280;">空きスロット (${i + 1}P)</span>`;
       }
       partyEl.appendChild(slot);
+    }
+  }
+
+  // F2 属性弱点表の描画＆開閉
+  function renderWeaknessTable() {
+    const tbody = document.getElementById('weakness-table-body');
+    if (!tbody) return;
+    const DB = window.GAME_DB;
+    const monsters = Object.values(DB.monsters);
+    const activeSpecies = new Set(GAME.monsters.filter(m => m.hp > 0).map(m => m.species));
+    const elemKeys = ['fire', 'water', 'thunder', 'ice', 'dragon'];
+
+    const getCellStyle = (label) => {
+      if (label === '50') return 'color:#ef4444; font-weight:900; font-size:1.05rem; background:rgba(239,68,68,0.12);';
+      if (label === '40') return 'color:#f97316; font-weight:800; background:rgba(249,115,22,0.10);';
+      if (label === '30') return 'color:#e2e8f0; font-weight:bold;';
+      if (label === '25') return 'color:#38bdf8;';
+      if (label === '10') return 'color:#818cf8;';
+      return 'color:#64748b; font-weight:bold;';
+    };
+
+    tbody.innerHTML = monsters.map(m => {
+      const isFighting = activeSpecies.has(m.species);
+      const rowBg = isFighting ? 'background:rgba(245,158,11,0.16); border-left:4px solid #f59e0b;' : 'border-bottom:1px solid #293245;';
+      const badge = isFighting ? `<span style="margin-left:8px; padding:2px 6px; background:#d97706; color:#fff; border-radius:4px; font-size:0.72rem;">狩猟中</span>` : '';
+
+      const cells = elemKeys.map(k => {
+        const raw = m.weakness ? m.weakness[k] : undefined;
+        const label = window.COMBAT.getHitzoneDisplayValue(raw);
+        return `<td style="padding:9px; border-left:1px solid #1e293b; ${getCellStyle(label)}">${label}</td>`;
+      }).join('');
+
+      return `
+        <tr style="${rowBg}">
+          <td style="padding:9px 12px; text-align:left; font-weight:bold; color:#f8fafc;">${m.name}${badge}</td>
+          ${cells}
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function toggleWeaknessModal(forceState = null) {
+    const modal = document.getElementById('weakness-modal');
+    if (!modal) return;
+    const isOpen = modal.style.display === 'flex';
+    const nextOpen = forceState !== null ? forceState : !isOpen;
+    if (nextOpen) {
+      renderWeaknessTable();
+      modal.style.display = 'flex';
+      window.SOUND.playSE('ui');
+    } else {
+      modal.style.display = 'none';
+      window.SOUND.playSE('ui');
     }
   }
 
@@ -1202,7 +1255,27 @@
       switchScreen(window.NET.mode !== 'solo' ? 'multi' : 'quest');
     });
 
+    const btnCloseWeakness = document.getElementById('btn-close-weakness');
+    if (btnCloseWeakness) {
+      btnCloseWeakness.addEventListener('click', () => toggleWeaknessModal(false));
+    }
+
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'F2') {
+        e.preventDefault();
+        toggleWeaknessModal();
+        return;
+      }
+
+      const modal = document.getElementById('weakness-modal');
+      if (modal && modal.style.display === 'flex') {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          toggleWeaknessModal(false);
+        }
+        return;
+      }
+
       GAME.keys[e.code] = true;
       if (GAME.state !== 'battle') return;
 
