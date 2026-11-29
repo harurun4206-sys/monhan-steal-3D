@@ -1,0 +1,417 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+}
+
+body {
+  background: #12151c;
+  color: #eceff4;
+  font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+  display: flex;
+  justify-content: center;
+  min-height: 100vh;
+}
+
+#app {
+  width: 1120px;
+  max-width: 100vw;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  gap: 10px;
+}
+
+#top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #1c222d;
+  border: 1px solid #2e3748;
+  border-radius: 8px;
+  padding: 10px 16px;
+}
+
+.brand {
+  font-weight: 800;
+  font-size: 1.1rem;
+  letter-spacing: 1px;
+  color: #f6c453;
+}
+
+.badge {
+  background: #2b3445;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: #8fbcbb;
+  font-weight: bold;
+}
+
+.top-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.btn {
+  background: #2b3445;
+  color: #eceff4;
+  border: 1px solid #3f4b63;
+  padding: 8px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: bold;
+  transition: 0.15s;
+}
+
+.btn:hover {
+  background: #3b475e;
+}
+
+.btn.active,
+.btn.primary {
+  background: #d97706;
+  border-color: #f59e0b;
+  color: #fff;
+}
+
+.btn.danger {
+  background: #991b1b;
+  border-color: #dc2626;
+}
+
+.btn.small {
+  padding: 5px 10px;
+  font-size: 0.85rem;
+}
+
+#screen-container {
+  background: #181d26;
+  border: 1px solid #2e3748;
+  border-radius: 8px;
+  padding: 16px;
+  min-height: 600px;
+}
+
+.screen {
+  display: none;
+}
+
+.screen.active {
+  display: block;
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #2e3748;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+}
+
+.summary-text {
+  font-size: 0.9rem;
+  color: #a3be8c;
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+  max-height: 510px;
+  overflow-y: auto;
+}
+
+.quest-card {
+  background: #222936;
+  border: 1px solid #374151;
+  border-radius: 8px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  transition: 0.15s;
+}
+
+.quest-card:hover {
+  border-color: #f59e0b;
+  transform: translateY(-2px);
+}
+
+.quest-vol {
+  font-size: 0.75rem;
+  color: #f6c453;
+  font-weight: bold;
+}
+
+.quest-title {
+  font-size: 1.05rem;
+  font-weight: bold;
+}
+
+.quest-desc {
+  font-size: 0.85rem;
+  color: #9ca3af;
+}
+
+.equip-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.equip-box {
+  background: #222936;
+  border: 1px solid #374151;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.equip-box h3 {
+  font-size: 0.95rem;
+  color: #f6c453;
+  margin-bottom: 8px;
+}
+
+.tab-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #181d26;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid #2e3748;
+  cursor: pointer;
+}
+
+.item-row.selected {
+  border-color: #f59e0b;
+  background: #2a241b;
+}
+
+.armor-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.skills-panel {
+  background: #181d26;
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  color: #88c0d0;
+}
+
+.multi-box {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.multi-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.multi-row input {
+  background: #12151c;
+  border: 1px solid #3f4b63;
+  color: #fff;
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+
+.info-box {
+  background: #222936;
+  padding: 12px;
+  border-radius: 6px;
+  border-left: 4px solid #f59e0b;
+}
+
+.party-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.party-slot {
+  background: #222936;
+  border: 1px solid #374151;
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  background: #0f131a;
+  border: 1px solid #374151;
+  border-radius: 6px;
+}
+
+#battle-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 0.9rem;
+}
+
+.key {
+  display: inline-block;
+  background: #2e3748;
+  border: 1px solid #4b5563;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 0.8rem;
+  color: #f6c453;
+}
+/* クエスト戦闘中のフルスクリーン・ピッタリフィット調整 */
+body.in-battle {
+  height: 100vh;
+  overflow: hidden;
+  align-items: center;
+}
+
+body.in-battle #app {
+  width: 100vw;
+  height: 100vh;
+  padding: 6px;
+  gap: 0;
+}
+
+body.in-battle #top-bar {
+  display: none;
+}
+
+body.in-battle #screen-container {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+}
+
+body.in-battle #screen-battle.active {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  justify-content: space-between;
+}
+
+body.in-battle #game-canvas {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+body.in-battle #battle-footer {
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+/* ==========================================
+   3Dビューポート & バトル画面ピッタリフィット
+   ========================================== */
+#viewport-wrapper {
+  position: relative;
+  width: 100%;
+  height: 560px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid #374151;
+  background: #0b0f17;
+}
+
+#three-container {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+#three-container canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+#game-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  background: transparent !important;
+  border: none !important;
+  pointer-events: none;
+}
+
+body.in-battle {
+  height: 100vh;
+  overflow: hidden;
+  align-items: center;
+}
+
+body.in-battle #app {
+  width: 100vw;
+  height: 100vh;
+  padding: 6px;
+  gap: 0;
+}
+
+body.in-battle #top-bar {
+  display: none;
+}
+
+body.in-battle #screen-container {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+}
+
+body.in-battle #screen-battle.active {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  justify-content: space-between;
+}
+
+body.in-battle #viewport-wrapper {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+body.in-battle #battle-footer {
+  margin-top: 6px;
+  flex-shrink: 0;
+}

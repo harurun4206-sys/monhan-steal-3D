@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MONSTER HUNTING ACTION 3D</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="top-bar">
+      <div class="brand">HUNTING ACTION 3D ENGINE</div>
+      <div id="net-status" class="badge">OFFLINE (1P)</div>
+      <div class="top-controls">
+        <button id="btn-sound" class="btn small">🔊 SOUND: ON</button>
+        <button id="btn-nav-quest" class="btn small active">クエスト</button>
+        <button id="btn-nav-equip" class="btn small">装備変更</button>
+        <button id="btn-nav-multi" class="btn small">マルチロビー</button>
+      </div>
+    </header>
+
+    <main id="screen-container">
+      <!-- 1. クエスト選択画面 -->
+      <section id="screen-quest" class="screen active">
+        <div class="panel-header">
+          <h2>クエストボード</h2>
+          <div id="current-equip-summary" class="summary-text"></div>
+        </div>
+        <div id="quest-list" class="card-grid"></div>
+      </section>
+
+      <!-- 2. 装備変更画面 -->
+      <section id="screen-equip" class="screen">
+        <div class="panel-header">
+          <h2>装備・武器種変更</h2>
+          <div id="player-stats-preview" class="summary-text"></div>
+        </div>
+        <div class="equip-layout">
+          <div class="equip-box">
+            <h3>武器種</h3>
+            <div id="weapon-type-tabs" class="tab-group"></div>
+            <h3>武器一覧</h3>
+            <div id="weapon-list" class="item-list"></div>
+          </div>
+          <div class="equip-box">
+            <h3>防具・発動スキル</h3>
+            <div id="armor-slots" class="armor-grid"></div>
+            <div id="active-skills-box" class="skills-panel"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. マルチプレイロビー画面 -->
+      <section id="screen-multi" class="screen">
+        <div class="panel-header">
+          <h2>マルチプレイ通信ロビー</h2>
+          <span class="summary-text">最大4人協力プレイ対応</span>
+        </div>
+        <div class="multi-box">
+          <div class="multi-row">
+            <label>ハンター名:</label>
+            <input type="text" id="input-hunter-name" value="Hunter" maxlength="12" />
+          </div>
+          <div class="multi-row">
+            <button id="btn-host-room" class="btn primary">部屋を立てる (HOST)</button>
+            <input type="text" id="input-room-id" placeholder="ルームIDを入力" style="text-transform:uppercase;" />
+            <button id="btn-join-room" class="btn">部屋に参加 (JOIN)</button>
+            <button id="btn-leave-room" class="btn danger" style="display:none;">切断</button>
+          </div>
+          <div id="room-info-box" class="info-box">現在はソロモードです。</div>
+
+          <!-- クエスト掲示＆出発コントロール（マルチ接続中のみ表示） -->
+          <div id="lobby-quest-panel" style="display:none; margin-top:14px; padding:14px; background:#161b26; border:1px solid #334155; border-radius:8px;">
+            <div style="font-weight:bold; color:#f6c453; margin-bottom:8px;">📜 受注クエスト掲示板</div>
+
+            <!-- HOST専用：クエスト選択＆掲示 -->
+            <div id="host-quest-controls" style="display:none; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
+              <select id="select-lobby-quest" style="flex:1; min-width:220px; background:#0f172a; color:#fff; padding:8px; border:1px solid #475569; border-radius:6px;"></select>
+              <button id="btn-post-quest" class="btn primary">クエストを貼る</button>
+            </div>
+
+            <!-- 全員共通：現在貼られているクエスト表示 -->
+            <div id="posted-quest-display" style="padding:10px; background:#0f172a; border-radius:6px; border:1px solid #1e293b; color:#cbd5e1; margin-bottom:12px;">
+              現在貼られているクエストはありません。
+            </div>
+
+            <!-- 準備OK ＆ 出発ボタン行 -->
+            <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+              <button id="btn-toggle-ready" class="btn" style="min-width:160px;">準備OKにする</button>
+              <button id="btn-multi-depart" class="btn primary" style="display:none; min-width:200px;" disabled>全員の準備待ち...</button>
+              <span id="lobby-status-hint" style="font-size:0.85rem; color:#94a3b8;"></span>
+            </div>
+          </div>
+
+          <div id="party-list" class="party-grid" style="margin-top:14px;"></div>
+        </div>
+      </section>
+
+      <!-- 4. バトル（3D狩猟）画面 -->
+      <section id="screen-battle" class="screen">
+        <div id="viewport-wrapper">
+          <div id="three-container"></div>
+          <canvas id="game-canvas" width="1100" height="560"></canvas>
+        </div>
+        <div id="battle-footer">
+          <div id="weapon-controls-guide">操作: 移動 WASD/矢印 ｜ ジャンプ Space ｜ 回避 Shift ｜ 攻撃 J / K / L</div>
+          <button id="btn-abandon-quest" class="btn danger small">クエストリタイア</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Three.js (3D描画エンジン) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- PeerJS (P2Pマルチ通信エンジン・サーバー不要) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+  <!-- コアシステム -->
+  <script src="js/core/game_data.js"></script>
+  <script src="js/core/sound.js"></script>
+  <script src="js/core/network.js"></script>
+  <script src="js/core/renderer.js"></script>
+  <script src="js/core/combat.js"></script>
+  <script src="js/core/entity.js"></script>
+  <script src="js/core/save.js"></script>
+  <script src="js/core/main.js"></script>
+  <!-- 武器種・武器データ -->
+  <script src="js/weapons/weapon_types.js"></script>
+  <script src="js/weapons/weapon_list.js"></script>
+  <!-- モンスターデータ（☆1〜☆10） -->
+  <script src="js/monsters/fatalis.js"></script>
+  <script src="js/monsters/fatalis1.js"></script>
+  <script src="js/monsters/fatalis2.js"></script>
+  <script src="js/monsters/fatalis3.js"></script>
+  <script src="js/monsters/fatalis4.js"></script>
+  <script src="js/monsters/fatalis5.js"></script>
+  <script src="js/monsters/fatalis6.js"></script>
+  <script src="js/monsters/fatalis7.js"></script>
+  <script src="js/monsters/fatalis8.js"></script>
+  <script src="js/monsters/fatalis9.js"></script>
+</body>
+</html>
