@@ -19,8 +19,11 @@
       maxStamina: 100,
       attackBonus: 0,
       affinityBonus: 0,
+      critMultiplier: 1.25,
+      staminaRegenMult: 1.0,
       defense: 10,
       elemBonus: 1.0,
+      elemAttackMods: {},
       skillLevels: {}
     };
 
@@ -116,7 +119,8 @@
     ENTITY.updateStatuses(p);
 
     if (p.state !== 'dodge' && !p.isGuarding) {
-      p.stamina = Math.min(p.maxStamina, p.stamina + 0.35);
+      const regenMult = (p.computedStats && p.computedStats.staminaRegenMult) || 1.0;
+      p.stamina = Math.min(p.maxStamina, p.stamina + 0.35 * regenMult);
     }
 
     const wDef = window.GAME_DB.weaponTypes[p.weaponType];
@@ -237,6 +241,15 @@
     if (m.flashTimer > 0) m.flashTimer--;
     ENTITY.updateStatuses(m);
 
+    // 拘束罠・凍結（speedMod.mult === 0）中はモーション・攻撃を完全停止！
+    if (m.statuses.speedMod && m.statuses.speedMod.mult === 0) {
+      m.vx = 0;
+      m.vz = 0;
+      m.attackHitbox = null;
+      ENTITY.stepMonsterPhysics(m, ctx);
+      return;
+    }
+
     if (m.state === 'stagger' || m.state === 'stun') {
       m.vx *= 0.8;
       m.vz *= 0.8;
@@ -290,14 +303,7 @@
           }
         }
       }
-      m.vy += ENTITY.GRAVITY;
-      m.x = Math.max(40, Math.min(ENTITY.WORLD_WIDTH - m.w - 40, m.x + m.vx));
-      m.z = Math.max(-ENTITY.WORLD_DEPTH, Math.min(ENTITY.WORLD_DEPTH, (m.z || 0) + (m.vz || 0)));
-      m.y += m.vy;
-      if (m.y >= ENTITY.GROUND_Y) {
-        m.y = ENTITY.GROUND_Y;
-        m.vy = 0;
-      }
+      ENTITY.stepMonsterPhysics(m, ctx);
     }
   };
 
@@ -331,13 +337,14 @@
     };
   };
 
-  // 共通ヘルパー2：モンスターの重力・3D移動・フィールド境界クランプを一括処理
+  // 共通ヘルパー2：モンスターの重力・3D移動（速度倍率反映）・フィールド境界クランプを一括処理
   ENTITY.stepMonsterPhysics = function (m, ctx) {
+    const spdMult = (m.statuses && m.statuses.speedMod) ? m.statuses.speedMod.mult : 1.0;
     m.vy += (ctx && ctx.GRAVITY) || ENTITY.GRAVITY;
     const maxW = (ctx && ctx.WORLD_WIDTH) || ENTITY.WORLD_WIDTH;
     const groundY = (ctx && ctx.GROUND_Y) || ENTITY.GROUND_Y;
-    m.x = Math.max(40, Math.min(maxW - m.w - 40, m.x + m.vx));
-    m.z = Math.max(-ENTITY.WORLD_DEPTH, Math.min(ENTITY.WORLD_DEPTH, (m.z || 0) + (m.vz || 0)));
+    m.x = Math.max(40, Math.min(maxW - m.w - 40, m.x + m.vx * spdMult));
+    m.z = Math.max(-ENTITY.WORLD_DEPTH, Math.min(ENTITY.WORLD_DEPTH, (m.z || 0) + (m.vz || 0) * spdMult));
     m.y += m.vy;
     if (m.y >= groundY) {
       m.y = groundY;

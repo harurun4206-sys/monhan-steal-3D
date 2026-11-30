@@ -4,7 +4,7 @@
  */
 (function () {
   // index.htmlを編集せずに同階層の追加モンスターファイルを自動読み込み
-  for (const file of ['garbango.js', 'tornagal.js']) {
+  for (const file of ['garbango.js', 'tornagal.js', 'magnalog.js']) {
     if (!document.querySelector(`script[src*="${file}"]`)) {
       const s = document.createElement('script');
       s.src = `js/monsters/${file}`;

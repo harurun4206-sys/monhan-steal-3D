@@ -47,7 +47,8 @@
         normalStep: 0,
         spiritStep: 0,
         comboResetTimer: 0,
-        foresightHit: false,
+        foresightEvaded: false,
+        foresightLeveled: false,
         helmPhase: 'none',
         helmTicksLeft: 0,
         helmTickTimer: 0
@@ -121,16 +122,18 @@
           window.COMBAT.addText('練気ゲージが必要！', p.x + p.w / 2, p.y - p.h - 16, '#94a3b8', 15, p.z || 0);
           return true;
         }
-        ls.foresightHit = false;
+        ls.foresightEvaded = false;
+        ls.foresightLeveled = false;
         ls.normalStep = 0;
         ls.spiritStep = 0;
+
         p.state = 'ls_foresight';
-        p.stateTimer = 26;
-        p.invulnTimer = 20;
-        p.vx = -p.facing * 5.2;
+        p.stateTimer = 60;
+        p.invulnTimer = 48;
+        p.vx = -p.facing * 2.2;
         p.attackHitbox = null;
         window.SOUND.playSE('dodge');
-        window.COMBAT.addText('見切り！', p.x + p.w / 2, p.y - p.h - 18, '#38bdf8', 17, p.z || 0);
+        window.COMBAT.addText('見切り構え！', p.x + p.w / 2, p.y - p.h - 18, '#38bdf8', 17, p.z || 0);
         return true;
       }
 
@@ -160,6 +163,19 @@
       return false;
     },
 
+    onInvulnDodge(p, monster) {
+      const ls = p.custom.ls;
+      if (!ls) return;
+      if (p.state === 'ls_foresight' && p.stateTimer > 16 && !ls.foresightEvaded) {
+        ls.foresightEvaded = true;
+        window.SOUND.playSE('crit');
+        window.RENDERER.addShake(4);
+        window.COMBAT.addText('★ 見切り成立！！ ★', p.x + p.w / 2, p.y - p.h - 26, '#38bdf8', 21, p.z || 0);
+        window.COMBAT.addParticles(p.x + p.w / 2, p.y - p.h / 2, '#38bdf8', 22, 6.0, p.z || 0);
+        window.COMBAT.addParticles(p.x + p.w / 2, p.y - p.h / 2, '#e0f2fe', 14, 4.0, p.z || 0);
+      }
+    },
+
     onUpdate(p, ctx) {
       const ls = p.custom.ls;
       if (ls.comboResetTimer > 0) {
@@ -185,20 +201,21 @@
       if (p.state === 'ls_foresight') {
         p.stateTimer--;
         if (p.stateTimer > 14) {
-          p.vx *= 0.88;
+          p.vx = -p.facing * 1.45;
+          p.vz *= 0.85;
         } else if (p.stateTimer === 14) {
-          p.vx = p.facing * 8.5;
+          p.vx = p.facing * 9.5;
           window.SOUND.playSE('slash_heavy');
           p.attackHitbox = {
             swingId: window.COMBAT.nextSwingId(),
-            x: p.facing === 1 ? p.x + p.w - 6 : p.x - 115,
+            x: p.facing === 1 ? p.x + p.w - 6 : p.x - 130,
             y: p.y,
             z: p.z,
-            w: 120,
-            h: p.h + 20,
-            d: 75,
-            mv: 48,
-            stagger: 45,
+            w: 136,
+            h: p.h + 22,
+            d: 80,
+            mv: ls.foresightEvaded ? 58 : 32,
+            stagger: ls.foresightEvaded ? 50 : 20,
             tag: 'foresight'
           };
         } else {
@@ -208,9 +225,16 @@
 
         if (p.stateTimer <= 0) {
           p.attackHitbox = null;
-          if (!ls.foresightHit) {
+          if (!ls.foresightLeveled) {
             ls.gauge = 0;
-            window.COMBAT.addText('見切り失敗…練気全消費', p.x + p.w / 2, p.y - p.h - 16, '#94a3b8', 15, p.z || 0);
+            window.COMBAT.addText(
+              ls.foresightEvaded ? '切り返し空振り…練気全消費' : '見切り不成立…練気全消費',
+              p.x + p.w / 2,
+              p.y - p.h - 16,
+              '#94a3b8',
+              15,
+              p.z || 0
+            );
           }
           p.state = 'idle';
         }
@@ -297,8 +321,9 @@
       if (hitbox.tag === 'spirit' && hitbox.stepIndex === 2) {
         advanceSpiritLevel(p);
       }
-      if (hitbox.tag === 'foresight' && !ls.foresightHit) {
-        ls.foresightHit = true;
+      if (hitbox.tag === 'foresight' && ls.foresightEvaded && !ls.foresightLeveled) {
+        ls.foresightLeveled = true;
+        ls.gauge = Math.min(100, ls.gauge + 35);
         advanceSpiritLevel(p);
       }
 
@@ -1561,6 +1586,932 @@
       const tnf = p.custom.tnf || { dragonGauge: 0, haryuka: false };
       return [
         { value: tnf.dragonGauge, max: 100, color: tnf.dragonGauge >= 100 ? '#f97316' : '#38bdf8' }
+      ];
+    }
+  });
+  // =========================================================================
+  // 5. 魔法の杖 (staff)
+  // =========================================================================
+  const ELEMENT_GREAT_NAMES = {
+    fire: '爆炎・紅蓮爆発',
+    water: '激流・渦潮',
+    thunder: '紫雷天穿',
+    ice: '絶対零度',
+    dragon: '龍脈崩壊',
+    none: '魔力砲'
+  };
+
+  function getStaffSpec(p) {
+    const wpn = window.GAME_DB.weapons.find(w => w.id === p.weaponId) || {};
+    const d = wpn.staffSpec || {};
+    const elem = wpn.element || 'none';
+    const inferredType = d.staffType || (elem !== 'none' ? 'element' : 'attack_none');
+    return {
+      staffType: inferredType, // 'element' | 'attack_none' | 'support_none'
+      element: elem,
+      elementValue: wpn.elementValue || 0,
+      circleType: d.circleType || (inferredType === 'attack_none' ? 'summon' : 'slow'), // 'summon' | 'buff' | 'slow'
+      summonMode: d.summonMode || 'turret', // 'turret' (A案) | 'blade' (B案)
+      greatMagicName: d.greatMagicName || ELEMENT_GREAT_NAMES[elem] || '大魔法'
+    };
+  }
+
+  function calcMaxMana(p) {
+    const def = (p.computedStats && p.computedStats.defense) || 20;
+    return Math.max(20, Math.floor(def * 0.5));
+  }
+
+  function getElementColorHex(elem) {
+    switch (elem) {
+      case 'fire': return { css: '#f97316', hex: 0xf97316 };
+      case 'water': return { css: '#38bdf8', hex: 0x38bdf8 };
+      case 'thunder': return { css: '#c084fc', hex: 0xa855f7 };
+      case 'ice': return { css: '#67e8f9', hex: 0x22d3ee };
+      case 'dragon': return { css: '#e879f9', hex: 0xc026d3 };
+      default: return { css: '#fde047', hex: 0xfacc15 };
+    }
+  }
+
+  function spawnStaffProjectile(stf, p, opts) {
+    stf.projectiles.push({
+      x: opts.x,
+      y: opts.y,
+      z: opts.z || 0,
+      vx: opts.vx || 0,
+      vy: opts.vy || 0,
+      vz: opts.vz || 0,
+      w: opts.w || 60,
+      h: opts.h || 60,
+      d: opts.d || 70,
+      life: opts.life || 40,
+      maxLife: opts.life || 40,
+      mv: opts.mv || 40,
+      stagger: opts.stagger || 20,
+      stun: opts.stun || 0,
+      color: opts.color || '#f97316',
+      hex: opts.hex || 0xf97316,
+      pierce: !!opts.pierce,
+      hitIds: {},
+      tag: opts.tag || 'staff_magic',
+      freezeTimer: opts.freezeTimer || 0,
+      pushVx: opts.pushVx || 0,
+      explosionRadius: opts.explosionRadius || 0,
+      tickInterval: opts.tickInterval || 0,
+      tickTimer: 0
+    });
+  }
+
+  function releaseGreatMagic(p, stf, spec, chargeLv) {
+    const col = getElementColorHex(spec.element);
+    const mult = [1.0, 1.55, 2.3][chargeLv - 1] || 1.0;
+    const cx = p.facing === 1 ? p.x + p.w + 20 : p.x - 20;
+    const cy = p.y - p.h * 0.45;
+    const cz = p.z || 0;
+
+    window.SOUND.playSE('crit');
+    window.RENDERER.addShake(5 + chargeLv * 3);
+    window.COMBAT.addText(`${spec.greatMagicName} Lv.${chargeLv}！`, p.x + p.w / 2, p.y - p.h - 28, col.css, 21, cz);
+
+    if (spec.element === 'fire') {
+      // 火：前方へ火球を放ち、着弾地点で広範囲大爆発
+      spawnStaffProjectile(stf, p, {
+        x: cx, y: cy, z: cz,
+        vx: p.facing * 11,
+        w: 48, h: 48, d: 60,
+        life: 32,
+        mv: Math.round(75 * mult),
+        stagger: Math.round(40 * mult),
+        color: '#f97316',
+        hex: 0xf97316,
+        explosionRadius: 110 + chargeLv * 35,
+        tag: 'staff_great_fire'
+      });
+    } else if (spec.element === 'water') {
+      // 水：激流・渦潮（多段ヒット＋押し戻し）
+      spawnStaffProjectile(stf, p, {
+        x: p.facing === 1 ? p.x + p.w : p.x - 160,
+        y: p.y, z: cz,
+        vx: p.facing * 4.5,
+        w: 150 + chargeLv * 25,
+        h: 95, d: 105,
+        life: 36,
+        mv: Math.round(24 * mult),
+        stagger: Math.round(15 * mult),
+        color: '#38bdf8',
+        hex: 0x38bdf8,
+        pierce: true,
+        tickInterval: 6,
+        pushVx: p.facing * (4.5 + chargeLv * 1.5),
+        tag: 'staff_great_water'
+      });
+    } else if (spec.element === 'thunder') {
+      // 雷：紫雷天穿（超射程の紫色貫通レーザー）
+      const beamW = 360 + chargeLv * 80;
+      p.attackHitbox = {
+        swingId: window.COMBAT.nextSwingId(),
+        x: p.facing === 1 ? p.x + p.w : p.x - beamW,
+        y: p.y + 8,
+        z: cz,
+        w: beamW,
+        h: 75 + chargeLv * 14,
+        d: 85,
+        mv: Math.round(82 * mult),
+        stagger: Math.round(45 * mult),
+        hitstop: 5,
+        tag: 'staff_great_thunder'
+      };
+      stf.laserBeam = {
+        timer: 18,
+        maxTimer: 18,
+        x: p.facing === 1 ? p.x + p.w : p.x - beamW,
+        y: cy,
+        z: cz,
+        w: beamW,
+        thickness: 0.9 + chargeLv * 0.45,
+        color: '#a855f7'
+      };
+      window.COMBAT.addParticles(cx, cy, '#c084fc', 26, 6.5, cz);
+    } else if (spec.element === 'ice') {
+      // 氷：絶対零度（高ダメージ＋凍結足止め）
+      spawnStaffProjectile(stf, p, {
+        x: cx, y: cy, z: cz,
+        vx: p.facing * 9.5,
+        w: 75 + chargeLv * 15,
+        h: 75 + chargeLv * 15,
+        d: 85,
+        life: 38,
+        mv: Math.round(70 * mult),
+        stagger: Math.round(35 * mult),
+        color: '#67e8f9',
+        hex: 0x22d3ee,
+        pierce: true,
+        freezeTimer: (2.5 + chargeLv * 1.2) * 60,
+        tag: 'staff_great_ice'
+      });
+    } else {
+      // 龍：龍脈崩壊（特大威力＋怯み値特大）
+      spawnStaffProjectile(stf, p, {
+        x: cx, y: cy, z: cz,
+        vx: p.facing * 8.5,
+        w: 95 + chargeLv * 18,
+        h: 95 + chargeLv * 18,
+        d: 95,
+        life: 36,
+        mv: Math.round(92 * mult),
+        stagger: Math.round(95 * mult),
+        stun: 15 * chargeLv,
+        color: '#e879f9',
+        hex: 0xc026d3,
+        pierce: true,
+        tag: 'staff_great_dragon'
+      });
+    }
+  }
+
+  DB.registerWeaponType({
+    key: 'staff',
+    label: '魔法の杖',
+    moveSpeed: 4.5,
+    controlsHtml:
+      '杖打撃(魔力回復): <span class="key">J</span> ｜ ' +
+      '基本魔法/回復/罠: <span class="key">K</span> ｜ ' +
+      '魔法陣設置: <span class="key">L</span> ｜ ' +
+      '大魔法(長押し)/奥義: <span class="key">P</span>',
+    guideControls: [
+      { action: '【属性の杖】K: 属性魔法 / P長押し: 3段階チャージ大魔法', keyHtml: '<span class="key">K</span> / <span class="key">P</span>' },
+      { action: '【無属性①攻撃】K: 全体回復 / L: 召喚陣 / P: 魔力槍(全消費)', keyHtml: '<span class="key">K</span> / <span class="key">L</span> / <span class="key">P</span>' },
+      { action: '【無属性②支援】K: 拘束罠(5秒停止) / P: 蘇生の秘儀(乙-1・1回限)', keyHtml: '<span class="key">K</span> / <span class="key">P</span>' }
+    ],
+    guideDetails: [
+      '魔力ゲージの最大値は「防御力の1/2」。クエスト開始時は満タンでスタートします。',
+      '魔力は J キーの近接殴りをモンスターに当てたときのみ回復します。',
+      '詠唱・チャージ中は移動できないため、魔法陣や罠と組み合わせて隙を作りましょう。'
+    ],
+
+    onInit(p) {
+      const maxM = calcMaxMana(p);
+      p.custom.stf = {
+        maxMana: maxM,
+        mana: maxM, // クエスト開始時はMaxでスタート
+        meleeStep: 0,
+        comboResetTimer: 0,
+        castTimer: 0,
+        castTotal: 0,
+        castAction: null,
+        chargingGreat: false,
+        chargeFrames: 0,
+        reviveUsed: false, // 乙カウンター-1（クエスト中1回のみ）
+        circle: null,      // 設置中の魔法陣
+        traps: [],         // 設置中の拘束罠
+        projectiles: [],   // 飛翔中の魔法弾・渦潮・魔力槍
+        laserBeam: null    // 紫雷天穿・魔力槍ビーム表示
+      };
+    },
+
+    onAction(p, code, ctx) {
+      const stf = p.custom.stf;
+      stf.maxMana = calcMaxMana(p);
+      stf.mana = Math.min(stf.mana, stf.maxMana);
+      const spec = getStaffSpec(p);
+      const canAct = ['idle', 'run', 'jump', 'stf_recover'].includes(p.state);
+
+      // --- Jキー: 杖近接打撃コンボ (Ⅰ〜Ⅲ) ※ヒット時のみ魔力回復 ---
+      if (code === 'KeyJ' && canAct) {
+        const step = stf.meleeStep;
+        stf.meleeStep = (step + 1) % 3;
+        stf.comboResetTimer = 55;
+
+        p.state = 'stf_melee';
+        p.stateTimer = step === 2 ? 19 : 14;
+        p.vx = p.facing * (step === 2 ? 3.8 : 2.4);
+        p.attackHitbox = {
+          swingId: window.COMBAT.nextSwingId(),
+          x: p.facing === 1 ? p.x + p.w - 4 : p.x - 82,
+          y: p.y,
+          z: p.z,
+          w: 86,
+          h: p.h + 12,
+          d: 64,
+          mv: [18, 24, 34][step],
+          stagger: [12, 16, 24][step],
+          tag: 'staff_melee',
+          stepIndex: step
+        };
+        window.SOUND.playSE(step === 2 ? 'slash_heavy' : 'slash');
+        return true;
+      }
+
+      // --- Kキー: 杖タイプ別の基本魔法（詠唱中硬直） ---
+      if (code === 'KeyK' && canAct) {
+        if (spec.staffType === 'element') {
+          const cost = 20;
+          if (stf.mana < cost) {
+            window.COMBAT.addText(`魔力不足！(${cost}必要)`, p.x + p.w / 2, p.y - p.h - 16, '#94a3b8', 15, p.z || 0);
+            return true;
+          }
+          stf.mana -= cost;
+          p.state = 'stf_casting';
+          stf.castTimer = 21; // 0.35秒詠唱
+          stf.castTotal = 21;
+          stf.castAction = 'elem_magic';
+          p.vx = 0;
+          p.vz = 0;
+          window.SOUND.playSE('ui');
+          window.COMBAT.addText('詠唱中…', p.x + p.w / 2, p.y - p.h - 16, '#38bdf8', 14, p.z || 0);
+          return true;
+        }
+
+        if (spec.staffType === 'attack_none') {
+          const cost = 45;
+          if (stf.mana < cost) {
+            window.COMBAT.addText(`魔力不足！(${cost}必要)`, p.x + p.w / 2, p.y - p.h - 16, '#94a3b8', 15, p.z || 0);
+            return true;
+          }
+          stf.mana -= cost;
+          p.state = 'stf_casting';
+          stf.castTimer = 54; // 0.9秒詠唱
+          stf.castTotal = 54;
+          stf.castAction = 'heal_magic';
+          p.vx = 0;
+          p.vz = 0;
+          window.SOUND.playSE('ui');
+          window.COMBAT.addText('回復魔法 詠唱中…', p.x + p.w / 2, p.y - p.h - 16, '#34d399', 15, p.z || 0);
+          return true;
+        }
+
+        if (spec.staffType === 'support_none') {
+          const cost = 50;
+          if (stf.mana < cost) {
+            window.COMBAT.addText(`魔力不足！(${cost}必要)`, p.x + p.w / 2, p.y - p.h - 16, '#94a3b8', 15, p.z || 0);
+            return true;
+          }
+          stf.mana -= cost;
+          p.state = 'stf_casting';
+          stf.castTimer = 42; // 0.7秒詠唱
+          stf.castTotal = 42;
+          stf.castAction = 'place_trap';
+          p.vx = 0;
+          p.vz = 0;
+          window.SOUND.playSE('ui');
+          window.COMBAT.addText('拘束罠 設置詠唱…', p.x + p.w / 2, p.y - p.h - 16, '#facc15', 15, p.z || 0);
+          return true;
+        }
+      }
+
+      // --- Lキー: 魔法陣の設置（召喚陣・強化陣・足止め陣） ---
+      if (code === 'KeyL' && canAct) {
+        const cost = 35;
+        if (stf.mana < cost) {
+          window.COMBAT.addText(`魔力不足！(${cost}必要)`, p.x + p.w / 2, p.y - p.h - 16, '#94a3b8', 15, p.z || 0);
+          return true;
+        }
+        stf.mana -= cost;
+        p.state = 'stf_casting';
+        stf.castTimer = 24;
+        stf.castTotal = 24;
+        stf.castAction = 'place_circle';
+        p.vx = 0;
+        p.vz = 0;
+        window.SOUND.playSE('ui');
+        return true;
+      }
+
+      // --- Pキー: 属性大魔法チャージ開始 / 魔力槍 / 乙カウンター-1 ---
+      if (code === 'KeyP' && canAct) {
+        if (spec.staffType === 'element') {
+          const minCost = Math.min(30, stf.maxMana);
+          if (stf.mana < minCost) {
+            window.COMBAT.addText(`魔力不足！(${minCost}必要)`, p.x + p.w / 2, p.y - p.h - 16, '#94a3b8', 15, p.z || 0);
+            return true;
+          }
+          p.state = 'stf_charging';
+          stf.chargingGreat = true;
+          stf.chargeFrames = 0;
+          p.vx = 0;
+          p.vz = 0;
+          window.SOUND.playSE('ui');
+          window.COMBAT.addText(`${spec.greatMagicName} 詠唱開始…`, p.x + p.w / 2, p.y - p.h - 20, getElementColorHex(spec.element).css, 16, p.z || 0);
+          return true;
+        }
+
+        if (spec.staffType === 'attack_none') {
+          const minCost = Math.min(30, stf.maxMana);
+          if (stf.mana < minCost) {
+            window.COMBAT.addText(`魔力不足！(${minCost}以上必要)`, p.x + p.w / 2, p.y - p.h - 16, '#94a3b8', 15, p.z || 0);
+            return true;
+          }
+          p.state = 'stf_casting';
+          stf.castTimer = 36;
+          stf.castTotal = 36;
+          stf.castAction = 'mana_spear';
+          p.vx = 0;
+          p.vz = 0;
+          window.SOUND.playSE('ui');
+          window.COMBAT.addText('魔力槍 収束中…', p.x + p.w / 2, p.y - p.h - 20, '#fde047', 17, p.z || 0);
+          return true;
+        }
+
+        if (spec.staffType === 'support_none') {
+          if (stf.reviveUsed) {
+            window.COMBAT.addText('蘇生の秘儀はクエスト中1回のみ！', p.x + p.w / 2, p.y - p.h - 16, '#ef4444', 15, p.z || 0);
+            return true;
+          }
+          const need = Math.min(100, stf.maxMana);
+          if (stf.mana < need) {
+            window.COMBAT.addText(`魔力不足！(${need}必要)`, p.x + p.w / 2, p.y - p.h - 16, '#94a3b8', 15, p.z || 0);
+            return true;
+          }
+          p.state = 'stf_casting';
+          stf.castTimer = 90; // 1.5秒詠唱
+          stf.castTotal = 90;
+          stf.castAction = 'revive_cart';
+          p.vx = 0;
+          p.vz = 0;
+          window.SOUND.playSE('ui');
+          window.COMBAT.addText('蘇生の秘儀 大詠唱中…(1.5秒)', p.x + p.w / 2, p.y - p.h - 22, '#facc15', 17, p.z || 0);
+          return true;
+        }
+      }
+
+      return false;
+    },
+
+    onUpdate(p, ctx) {
+      const stf = p.custom.stf;
+      const spec = getStaffSpec(p);
+      const keys = ctx.keys || {};
+      stf.maxMana = calcMaxMana(p);
+
+      if (stf.comboResetTimer > 0) {
+        stf.comboResetTimer--;
+        if (stf.comboResetTimer <= 0) stf.meleeStep = 0;
+      }
+
+      if (stf.laserBeam && stf.laserBeam.timer > 0) {
+        stf.laserBeam.timer--;
+        if (stf.laserBeam.timer <= 0) {
+          stf.laserBeam = null;
+          p.attackHitbox = null;
+        }
+      }
+
+      // 1. 設置中魔法陣の更新（12秒間・範囲内で効果継続）
+      if (stf.circle) {
+        const c = stf.circle;
+        c.timer--;
+        c.tickTimer++;
+        const r = c.radius;
+
+        // 強化陣：範囲内の味方のスタミナ急速回復＆会心UP
+        if (c.type === 'buff') {
+          for (const ally of ctx.players) {
+            if (ally.hp <= 0) continue;
+            const dist = Math.hypot((ally.x + ally.w / 2) - c.x, (ally.z || 0) - c.z);
+            if (dist <= r) {
+              ally.stamina = Math.min(ally.maxStamina, ally.stamina + 0.9);
+              ally.statuses.staffCritUp = { timer: 15, value: 25 };
+            }
+          }
+        }
+
+        // 足止め陣：範囲内のモンスターの移動・攻撃速度 0.55倍
+        if (c.type === 'slow') {
+          for (const m of ctx.monsters) {
+            if (m.hp <= 0) continue;
+            const dist = Math.hypot((m.x + m.w / 2) - c.x, (m.z || 0) - c.z);
+            if (dist <= r + m.w * 0.4) {
+              m.statuses.speedMod = { timer: 10, mult: 0.55, label: '足止め' };
+            }
+          }
+        }
+
+        // 召喚陣（無属性攻撃型専用）：A案(精霊タレット弾) / B案(魔力剣ビット斬撃)
+        if (c.type === 'summon' && c.tickTimer >= 45) {
+          c.tickTimer = 0;
+          const target = ctx.monsters.find(m => m.hp > 0);
+          if (target) {
+            const tx = target.x + target.w / 2;
+            const ty = target.y - target.h * 0.5;
+            const tz = target.z || 0;
+            const dx = tx - c.x;
+            const dz = tz - c.z;
+            const len = Math.max(1, Math.hypot(dx, dz));
+            if (c.summonMode === 'blade') {
+              // B案：魔力剣ビット自動斬撃
+              spawnStaffProjectile(stf, p, {
+                x: tx - 35, y: target.y, z: tz,
+                vx: (dx / len) * 6,
+                w: 75, h: 80, d: 75,
+                life: 16,
+                mv: 28,
+                stagger: 18,
+                color: '#fde047',
+                hex: 0xfacc15,
+                tag: 'staff_summon_blade'
+              });
+            } else {
+              // A案：精霊タレット自動追尾弾
+              spawnStaffProjectile(stf, p, {
+                x: c.x, y: c.y - 45, z: c.z,
+                vx: (dx / len) * 9.5,
+                vz: (dz / len) * 9.5,
+                w: 36, h: 36, d: 45,
+                life: 45,
+                mv: 24,
+                stagger: 12,
+                color: '#38bdf8',
+                hex: 0x38bdf8,
+                tag: 'staff_summon_turret'
+              });
+            }
+            window.SOUND.playSE('slash');
+          }
+        }
+
+        if (c.timer <= 0) stf.circle = null;
+      }
+
+      /// 2. 設置中「拘束罠」の判定（踏んだ敵を5秒間完全停止・ビリビリスパーク演出）
+      for (let i = stf.traps.length - 1; i >= 0; i--) {
+        const tr = stf.traps[i];
+        tr.timer--;
+        if (tr.timer % 5 === 0) {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = Math.random() * 34;
+          window.COMBAT.addParticles(
+            tr.x + Math.cos(ang) * rad,
+            tr.y - 6,
+            Math.random() < 0.5 ? '#facc15' : '#fef08a',
+            2,
+            2.8,
+            tr.z + Math.sin(ang) * rad
+          );
+        }
+        let triggered = false;
+        for (const m of ctx.monsters) {
+          if (m.hp <= 0) continue;
+          const dist = Math.hypot((m.x + m.w / 2) - tr.x, (m.z || 0) - tr.z);
+          if (dist <= tr.radius + m.w * 0.4) {
+            m.statuses.speedMod = { timer: 300, mult: 0, label: '拘束罠' };
+            m.state = 'stagger';
+            m.stateTimer = Math.max(m.stateTimer || 0, 300);
+            m.attackHitbox = null;
+            window.SOUND.playSE('crit');
+            window.RENDERER.addShake(6);
+            window.COMBAT.addText('★ 拘束罠発動！5秒完全停止！ ★', m.x + m.w / 2, m.y - m.h - 24, '#facc15', 20, m.z || 0);
+            window.COMBAT.addParticles(tr.x, tr.y - 10, '#facc15', 22, 5, tr.z);
+            triggered = true;
+            break;
+          }
+        }
+        if (triggered || tr.timer <= 0) {
+          stf.traps.splice(i, 1);
+        }
+      }
+
+      // 3. 飛翔中の魔法弾・大魔法・魔力槍の当たり判定＆移動
+      for (let i = stf.projectiles.length - 1; i >= 0; i--) {
+        const pr = stf.projectiles[i];
+        pr.x += pr.vx;
+        pr.y += pr.vy;
+        pr.z += pr.vz;
+        pr.life--;
+        if (pr.tickInterval > 0) {
+          pr.tickTimer++;
+          if (pr.tickTimer >= pr.tickInterval) {
+            pr.tickTimer = 0;
+            pr.hitIds = {}; // 多段ヒットリセット
+          }
+        }
+
+        if (Math.random() < 0.65) {
+          window.COMBAT.addParticles(pr.x + pr.w / 2, pr.y - pr.h / 2, pr.color, 2, 2.2, pr.z);
+        }
+
+        let hitAny = false;
+        for (const m of ctx.monsters) {
+          if (m.hp <= 0 || pr.hitIds[m.uid]) continue;
+          if (window.COMBAT.checkAABB(pr, m)) {
+            pr.hitIds[m.uid] = true;
+            hitAny = true;
+
+            const tempHb = {
+              x: pr.x, y: pr.y, z: pr.z, w: pr.w, h: pr.h, d: pr.d,
+              mv: pr.mv, stagger: pr.stagger, stun: pr.stun, tag: pr.tag
+            };
+            const res = window.COMBAT.calcPlayerDamage(p, m, tempHb);
+            const hz = m.z || 0;
+            window.SOUND.playSE(res.isCrit ? 'crit' : 'hit');
+            window.COMBAT.addText(`${res.damage}${res.isCrit ? '!' : ''}`, m.x + m.w / 2, m.y - m.h * 0.5, pr.color, res.isCrit ? 22 : 18, hz);
+            window.COMBAT.addParticles(m.x + m.w / 2, m.y - m.h * 0.5, pr.color, 14, 4.5, hz);
+
+            if (window.NET && window.NET.mode === 'guest') {
+              window.NET.sendHitEvent({
+                monsterUid: m.uid,
+                damage: res.damage,
+                isCrit: res.isCrit,
+                stagger: pr.stagger,
+                stun: pr.stun,
+                elemType: spec.element,
+                elemValue: spec.elementValue,
+                hx: m.x + m.w / 2, hy: m.y - m.h * 0.5, hz
+              });
+            } else {
+              window.COMBAT.applyDamageToMonster(m, res.damage, pr.stagger, pr.stun, spec.element, spec.elementValue, null, p);
+            }
+
+            // 氷・絶対零度：凍結足止め
+            if (pr.freezeTimer > 0) {
+              m.statuses.speedMod = { timer: pr.freezeTimer, mult: 0, label: '凍結' };
+              m.state = 'stagger';
+              m.stateTimer = Math.max(m.stateTimer || 0, pr.freezeTimer);
+              window.COMBAT.addText('❄️ 絶対零度・凍結！', m.x + m.w / 2, m.y - m.h - 22, '#67e8f9', 19, hz);
+            }
+            // 水・渦潮：押し戻し
+            if (pr.pushVx !== 0) {
+              m.x = Math.max(40, Math.min(ctx.WORLD_WIDTH - m.w - 40, m.x + pr.pushVx * 3));
+            }
+          }
+        }
+
+        // 火・大爆発の追加範囲判定
+        if (hitAny && pr.explosionRadius > 0) {
+          window.RENDERER.addShake(9);
+          window.COMBAT.addParticles(pr.x + pr.w / 2, pr.y - pr.h / 2, '#f97316', 32, 7.5, pr.z);
+          window.COMBAT.addParticles(pr.x + pr.w / 2, pr.y - pr.h / 2, '#facc15', 22, 5.5, pr.z);
+        }
+
+        if ((hitAny && !pr.pierce) || pr.life <= 0) {
+          stf.projectiles.splice(i, 1);
+        }
+      }
+
+      // 4. 近接殴り中
+      if (p.state === 'stf_melee') {
+        p.vx *= 0.84;
+        p.vz *= 0.84;
+        p.stateTimer--;
+        if (p.stateTimer <= 5) p.attackHitbox = null;
+        if (p.stateTimer <= 0) {
+          p.attackHitbox = null;
+          p.state = 'stf_recover';
+          p.stateTimer = 8;
+        }
+        return true;
+      }
+
+      // 魔法陣の中に立っているか判定（自分またはマルチの仲間の魔法陣内なら詠唱・チャージ速度2倍）
+      const inOwnCircle = (ctx.players || []).some(ally => {
+        const ac = ally.custom && ally.custom.stf && ally.custom.stf.circle;
+        return ac && Math.hypot((p.x + p.w / 2) - ac.x, (p.z || 0) - ac.z) <= ac.radius;
+      });
+
+      // 5. K/L/P 詠唱中（移動不可のリスク・魔法陣内なら2倍速）
+      if (p.state === 'stf_casting') {
+        p.vx = 0;
+        p.vz = 0;
+        stf.castTimer -= inOwnCircle ? 2 : 1;
+        if (Math.floor(stf.castTimer) % 6 === 0) {
+          const col = getElementColorHex(spec.element).css;
+          window.COMBAT.addParticles(p.x + p.w / 2, p.y - p.h * 0.5, col, 4, 2.5, p.z || 0);
+        }
+        if (stf.castTimer <= 0) {
+          const cz = p.z || 0;
+          const col = getElementColorHex(spec.element);
+
+          if (stf.castAction === 'elem_magic') {
+            // 属性魔法（Kキー）
+            window.SOUND.playSE('slash_heavy');
+            spawnStaffProjectile(stf, p, {
+              x: p.facing === 1 ? p.x + p.w + 10 : p.x - 55,
+              y: p.y - p.h * 0.35,
+              z: cz,
+              vx: p.facing * 10.5,
+              w: 58, h: 58, d: 65,
+              life: 36,
+              mv: 46,
+              stagger: 22,
+              color: col.css,
+              hex: col.hex,
+              tag: 'staff_elem_magic'
+            });
+          } else if (stf.castAction === 'heal_magic') {
+            // 無属性①：味方全体HP 35%回復
+            window.SOUND.playSE('crit');
+            for (const ally of ctx.players) {
+              if (ally.hp <= 0) continue;
+              const heal = Math.round(ally.maxHp * 0.35);
+              ally.hp = Math.min(ally.maxHp, ally.hp + heal);
+              window.COMBAT.addText(`回復魔法 +${heal}HP！`, ally.x + ally.w / 2, ally.y - ally.h - 24, '#34d399', 20, ally.z || 0);
+              window.COMBAT.addParticles(ally.x + ally.w / 2, ally.y - ally.h * 0.5, '#34d399', 18, 4.5, ally.z || 0);
+            }
+          } else if (stf.castAction === 'place_trap') {
+            // 無属性②：拘束罠設置
+            window.SOUND.playSE('crit');
+            stf.traps.push({
+              x: p.x + p.w / 2 + p.facing * 55,
+              y: ctx.GROUND_Y,
+              z: cz,
+              radius: 58,
+              timer: 45 * 60
+            });
+            window.COMBAT.addText('拘束罠 設置完了！', p.x + p.w / 2, p.y - p.h - 22, '#facc15', 18, cz);
+          } else if (stf.castAction === 'place_circle') {
+            // Lキー：魔法陣設置（12秒間・ミラボレアス影の面積2倍の巨大円形）
+            window.SOUND.playSE('crit');
+            const cNames = { summon: '召喚陣', buff: '強化陣', slow: '足止め陣' };
+            const cCols = { summon: '#38bdf8', buff: '#34d399', slow: '#c084fc' };
+            stf.circle = {
+              type: spec.circleType,
+              summonMode: spec.summonMode,
+              x: p.x + p.w / 2 + p.facing * 45,
+              y: ctx.GROUND_Y,
+              z: cz,
+              radius: 185,
+              timer: 12 * 60,
+              tickTimer: 0,
+              color: cCols[spec.circleType] || '#38bdf8'
+            };
+            window.COMBAT.addText(`【${cNames[spec.circleType] || '魔法陣'}】展開！(12秒)`, p.x + p.w / 2, p.y - p.h - 22, stf.circle.color, 18, cz);
+          } else if (stf.castAction === 'mana_spear') {
+            // 無属性①：魔力槍（残り魔力を全消費して放つ超威力貫通槍）
+            const spent = stf.mana;
+            stf.mana = 0;
+            const ratio = Math.max(1.0, spent / 30);
+            const spearW = 420;
+            window.SOUND.playSE('crit');
+            window.RENDERER.addShake(11);
+            p.attackHitbox = {
+              swingId: window.COMBAT.nextSwingId(),
+              x: p.facing === 1 ? p.x + p.w : p.x - spearW,
+              y: p.y + 8,
+              z: cz,
+              w: spearW,
+              h: 82,
+              d: 85,
+              mv: Math.round(70 * ratio),
+              stagger: Math.round(45 * ratio),
+              hitstop: 6,
+              tag: 'staff_mana_spear'
+            };
+            stf.laserBeam = {
+              timer: 20,
+              maxTimer: 20,
+              x: p.facing === 1 ? p.x + p.w : p.x - spearW,
+              y: p.y - p.h * 0.45,
+              z: cz,
+              w: spearW,
+              thickness: 1.2 + ratio * 0.25,
+              color: '#facc15'
+            };
+            window.COMBAT.addText(`魔力槍・全解放！(消費${spent})`, p.x + p.w / 2, p.y - p.h - 28, '#fde047', 22, cz);
+          } else if (stf.castAction === 'revive_cart') {
+            // 無属性②：蘇生の秘儀（乙カウンター -1・クエスト中1回のみ）
+            const need = Math.min(100, stf.maxMana);
+            stf.mana = Math.max(0, stf.mana - need);
+            stf.reviveUsed = true;
+            window.SOUND.playSE('crit');
+            window.RENDERER.addShake(8);
+            if (window.GAME && typeof window.GAME.reduceCartCount === 'function') {
+              window.GAME.reduceCartCount(1);
+            } else if (window.GAME && typeof window.GAME.carts === 'number') {
+              window.GAME.carts = Math.max(0, window.GAME.carts - 1);
+            }
+            window.COMBAT.addText('✨ 蘇生の秘儀！乙カウント -1 ✨', p.x + p.w / 2, p.y - p.h - 30, '#fde047', 23, cz);
+            window.COMBAT.addParticles(p.x + p.w / 2, p.y - p.h * 0.5, '#fde047', 35, 6.5, cz);
+          }
+
+          stf.castAction = null;
+          p.state = 'idle';
+        }
+        return true;
+      }
+
+      // 6. Pキー長押し：属性大魔法3段階チャージ (Ⅰ:0.6s/30 → Ⅱ:1.3s/60 → Ⅲ:2.1s/100) ※魔法陣内なら2倍速！
+      if (p.state === 'stf_charging') {
+        p.vx = 0;
+        p.vz = 0;
+        const prevFrames = stf.chargeFrames;
+        stf.chargeFrames += inOwnCircle ? 2 : 1;
+        const col = getElementColorHex(spec.element).css;
+
+        if (prevFrames < 36 && stf.chargeFrames >= 36) {
+          window.SOUND.playSE('ui');
+          window.COMBAT.addText(inOwnCircle ? '【陣加速】チャージ Ⅰ 完了！' : 'チャージ Ⅰ 完了！', p.x + p.w / 2, p.y - p.h - 22, col, 16, p.z || 0);
+        } else if (prevFrames < 78 && stf.chargeFrames >= 78 && stf.mana >= Math.min(60, stf.maxMana)) {
+          window.SOUND.playSE('ui');
+          window.COMBAT.addText(inOwnCircle ? '【陣加速】チャージ Ⅱ 完了！！' : 'チャージ Ⅱ 完了！！', p.x + p.w / 2, p.y - p.h - 24, col, 18, p.z || 0);
+        } else if (prevFrames < 126 && stf.chargeFrames >= 126 && stf.mana >= Math.min(100, stf.maxMana)) {
+          window.SOUND.playSE('crit');
+          window.COMBAT.addText(inOwnCircle ? '【陣加速】最大チャージ Ⅲ 完了！！！' : '最大チャージ Ⅲ 完了！！！', p.x + p.w / 2, p.y - p.h - 26, col, 20, p.z || 0);
+        }
+
+        if (stf.chargeFrames % 8 === 0) {
+          window.COMBAT.addParticles(p.x + p.w / 2, p.y - p.h * 0.5, col, 5, 3.0, p.z || 0);
+        }
+
+        // Pキーを離したら発動！
+        if (!keys['KeyP']) {
+          let lv = 1;
+          let cost = Math.min(30, stf.maxMana);
+          if (stf.chargeFrames >= 126 && stf.mana >= Math.min(100, stf.maxMana)) {
+            lv = 3;
+            cost = Math.min(100, stf.maxMana);
+          } else if (stf.chargeFrames >= 78 && stf.mana >= Math.min(60, stf.maxMana)) {
+            lv = 2;
+            cost = Math.min(60, stf.maxMana);
+          }
+          stf.mana = Math.max(0, stf.mana - cost);
+          stf.chargingGreat = false;
+          releaseGreatMagic(p, stf, spec, lv);
+          p.state = 'idle';
+        }
+        return true;
+      }
+
+      if (p.state === 'stf_recover') {
+        p.vx *= 0.75;
+        p.vz *= 0.75;
+        p.stateTimer--;
+        if (p.stateTimer <= 0) p.state = 'idle';
+        return false;
+      }
+
+      return false;
+    },
+
+    onHitMonster(p, monster, hitbox) {
+      const stf = p.custom.stf;
+      // Jキーの近接殴りヒット時のみ魔力回復！
+      if (hitbox.tag === 'staff_melee') {
+        const gain = [12, 16, 22][hitbox.stepIndex] || 12;
+        stf.mana = Math.min(stf.maxMana, stf.mana + gain);
+        window.COMBAT.addText(`魔力+${gain}`, p.x + p.w / 2, p.y - p.h - 14, '#38bdf8', 14, p.z || 0);
+      }
+      const critBonus = p.statuses && p.statuses.staffCritUp ? p.statuses.staffCritUp.value : 0;
+      return {
+        addAffinity: critBonus,
+        textCol: hitbox.tag === 'staff_melee' ? '#e2e8f0' : '#38bdf8'
+      };
+    },
+
+    onDrawWeapon(p, group, renderer) {
+      const stf = p.custom.stf;
+      const spec = getStaffSpec(p);
+      const col = getElementColorHex(spec.element);
+      const sword = group && group.getObjectByName && group.getObjectByName('weaponMesh');
+      if (sword) {
+        // 長杖＋先端の魔導宝玉イメージ
+        sword.scale.set(0.32, 1.45, 0.32);
+        sword.material.color.setHex(0x92400e);
+        sword.material.emissive.setHex(col.hex);
+        const casting = ['stf_casting', 'stf_charging'].includes(p.state);
+        sword.rotation.z = casting ? 0 : -0.35;
+        sword.position.set(casting ? 0.85 : 0.65, 1.15, -0.35);
+      }
+
+      if (!renderer || !renderer.scene || !stf) return;
+
+      // 魔法陣の3D描画（ミラボレアス影の面積2倍の巨大円形）
+      const circleKey = 'stf_circle_' + p.id;
+      let cMesh = renderer.entityMeshes.get(circleKey);
+      if (stf.circle) {
+        if (!cMesh) {
+          const groupCircle = new THREE.Group();
+          const outerGeo = new THREE.RingGeometry(7.2, 8.2, 48);
+          outerGeo.rotateX(-Math.PI / 2);
+          const outerMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+          const outerRing = new THREE.Mesh(outerGeo, outerMat);
+
+          const innerGeo = new THREE.CircleGeometry(7.2, 48);
+          innerGeo.rotateX(-Math.PI / 2);
+          const innerMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.22 });
+          const innerDisk = new THREE.Mesh(innerGeo, innerMat);
+
+          groupCircle.add(outerRing);
+          groupCircle.add(innerDisk);
+          groupCircle.userData = { outerMat, innerMat };
+          cMesh = groupCircle;
+          renderer.scene.add(cMesh);
+          renderer.entityMeshes.set(circleKey, cMesh);
+        }
+        const pos = renderer.toWorldPos(stf.circle.x, stf.circle.y, stf.circle.z);
+        cMesh.position.set(pos.x, 0.08, pos.z);
+        cMesh.rotation.y += 0.025;
+        if (cMesh.userData && cMesh.userData.outerMat) {
+          cMesh.userData.outerMat.color.set(stf.circle.color);
+          cMesh.userData.innerMat.color.set(stf.circle.color);
+        }
+        cMesh.visible = true;
+      } else if (cMesh) {
+        cMesh.visible = false;
+      }
+
+      // 紫雷天穿・魔力槍レーザーの3D描画
+      const beamKey = 'stf_laser_' + p.id;
+      let bMesh = renderer.entityMeshes.get(beamKey);
+      if (stf.laserBeam && stf.laserBeam.timer > 0) {
+        if (!bMesh) {
+          const bGeo = new THREE.CylinderGeometry(0.35, 0.35, 1, 12);
+          bGeo.rotateZ(Math.PI / 2);
+          const bMat = new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.88 });
+          bMesh = new THREE.Mesh(bGeo, bMat);
+          renderer.scene.add(bMesh);
+          renderer.entityMeshes.set(beamKey, bMesh);
+        }
+        const lb = stf.laserBeam;
+        const wLen = lb.w * 0.045;
+        const pos = renderer.toWorldPos(lb.x + lb.w / 2, lb.y, lb.z);
+        bMesh.position.copy(pos);
+        bMesh.scale.set(wLen, lb.thickness, lb.thickness);
+        bMesh.material.color.set(lb.color);
+        bMesh.visible = true;
+      } else if (bMesh) {
+        bMesh.visible = false;
+      }
+
+      // 拘束罠の3D描画（地面で回転＆点滅するビリビリ小さな魔法陣）
+      const trapKey = 'stf_trap_' + p.id;
+      let tMesh = renderer.entityMeshes.get(trapKey);
+      const activeTrap = stf.traps && stf.traps[0];
+      if (activeTrap) {
+        if (!tMesh) {
+          const tGroup = new THREE.Group();
+          const ringGeo = new THREE.RingGeometry(1.9, 2.5, 24);
+          ringGeo.rotateX(-Math.PI / 2);
+          const ringMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.95 });
+          const ring = new THREE.Mesh(ringGeo, ringMat);
+
+          const coreGeo = new THREE.RingGeometry(0.6, 1.2, 6);
+          coreGeo.rotateX(-Math.PI / 2);
+          const coreMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
+          const core = new THREE.Mesh(coreGeo, coreMat);
+
+          tGroup.add(ring);
+          tGroup.add(core);
+          tGroup.userData = { ringMat, coreMat, core };
+          tMesh = tGroup;
+          renderer.scene.add(tMesh);
+          renderer.entityMeshes.set(trapKey, tMesh);
+        }
+        const pos = renderer.toWorldPos(activeTrap.x, activeTrap.y, activeTrap.z);
+        tMesh.position.set(pos.x, 0.1, pos.z);
+        tMesh.rotation.y -= 0.14; // 高速回転でビリビリ感を演出
+        if (tMesh.userData) {
+          tMesh.userData.core.rotation.y += 0.28;
+          const blink = Math.sin(Date.now() * 0.03) > 0 ? 0xfacc15 : 0x38bdf8;
+          tMesh.userData.ringMat.color.setHex(blink);
+        }
+        tMesh.visible = true;
+      } else if (tMesh) {
+        tMesh.visible = false;
+      }
+    },
+
+    getHudGauges(p) {
+      const stf = p.custom.stf || { mana: 20, maxMana: 20 };
+      return [
+        { value: stf.mana, max: stf.maxMana, color: '#38bdf8' }
       ];
     }
   });

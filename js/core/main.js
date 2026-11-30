@@ -620,6 +620,13 @@
     };
   }
 
+  GAME.reduceCartCount = function (amount = 1) {
+    GAME.cartsUsed = Math.max(0, GAME.cartsUsed - amount);
+    if (window.NET && window.NET.mode === 'guest' && window.NET.sendHurtEvent) {
+      window.NET.sendHurtEvent({ reduceCart: amount });
+    }
+  };
+
   function handlePlayerCarted(cartedPlayer) {
     GAME.cartsUsed++;
     window.COMBAT.addText(`力尽きた！ (${GAME.cartsUsed}/${GAME.activeQuest.maxCarts || 3})`, cartedPlayer.x, cartedPlayer.y - 70, '#ef4444', 22, cartedPlayer.z || 0);
@@ -737,6 +744,7 @@
     GAME.netSyncTick++;
     if (window.NET.mode !== 'solo' && localP && GAME.netSyncTick % 3 === 0) {
       const pup = localP.custom && localP.custom.pup;
+      const stf = localP.custom && localP.custom.stf;
       window.NET.sendPlayerSync({
         id: localP.id,
         hp: localP.hp,
@@ -747,6 +755,14 @@
         state: localP.state,
         lsLevel: localP.custom && localP.custom.ls ? localP.custom.ls.level : 0,
         tnfHaryuka: !!(localP.custom && localP.custom.tnf && localP.custom.tnf.haryuka),
+        stfCircle: stf && stf.circle ? {
+          type: stf.circle.type,
+          x: Math.round(stf.circle.x),
+          y: Math.round(stf.circle.y),
+          z: Math.round(stf.circle.z || 0),
+          radius: stf.circle.radius,
+          color: stf.circle.color
+        } : null,
         dollSync: pup && pup.doll ? {
           x: Math.round(pup.doll.x),
           y: Math.round(pup.doll.y),
@@ -893,6 +909,11 @@
       }
       if (p.custom && p.custom.tnf) {
         activeMeshKeys.add('tnf_blast_' + p.id);
+      }
+      if (p.custom && p.custom.stf) {
+        activeMeshKeys.add('stf_circle_' + p.id);
+        activeMeshKeys.add('stf_laser_' + p.id);
+        activeMeshKeys.add('stf_trap_' + p.id);
       }
       R.drawPlayer(p, localP && p.id === localP.id);
     }
@@ -1100,10 +1121,13 @@
       if (packet.type === 'PLAYER_SYNC' && packet.data) {
         const targetP = GAME.players.find(p => p.id === packet.from);
         if (targetP && targetP.id !== window.NET.localId) {
-          const { hp, maxHp, dollSync, ...posData } = packet.data;
+          const { hp, maxHp, dollSync, stfCircle, ...posData } = packet.data;
           Object.assign(targetP, posData);
           if (window.NET.isHost() && typeof hp === 'number') {
             targetP.hp = hp;
+          }
+          if (targetP.custom && targetP.custom.stf) {
+            targetP.custom.stf.circle = stfCircle || null;
           }
           if (dollSync && targetP.custom && targetP.custom.pup && targetP.custom.pup.doll) {
             const { hp: dHp, ...dPos } = dollSync;

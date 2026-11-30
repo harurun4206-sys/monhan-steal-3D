@@ -111,16 +111,18 @@
     }
 
     const isCrit = forceCrit || (Math.random() * 100 < Math.max(0, Math.min(100, affinity)));
-    const critMult = isCrit ? 1.25 : 1.0;
+    const critMult = isCrit ? (stats.critMultiplier || 1.25) : 1.0;
 
     const mv = hitbox.mv || 25;
     const physDmg = (rawAtk * (mv / 100)) * critMult * customMult;
 
     let elemDmg = 0;
     if (elemType !== 'none' && elemVal > 0) {
+      const mod = stats.elemAttackMods && stats.elemAttackMods[elemType];
+      const boostedElemVal = mod ? (elemVal * mod.mult + mod.add) : elemVal;
       const rawWeak = monster.weakness ? monster.weakness[elemType] : undefined;
       const weakMult = COMBAT.resolveWeaknessMultiplier(rawWeak);
-      elemDmg = (elemVal * 0.35) * weakMult * stats.elemBonus;
+      elemDmg = (boostedElemVal * 0.35) * weakMult * stats.elemBonus;
     }
 
     const total = Math.max(1, Math.round(physDmg + elemDmg));
@@ -341,9 +343,20 @@
         }
 
         // 2. プレイヤー本体への被弾判定
-        if (p.invulnTimer > 0) continue;
         const hitKey = `${m.uid}_${hb.swingId}`;
         if (p.hitByMonsterIds[hitKey]) continue;
+
+        // 無敵時間中にモンスターの攻撃が重なった場合（見切り斬り等のカウンター検知）
+        if (p.invulnTimer > 0) {
+          if (COMBAT.checkAABB(hb, p)) {
+            p.hitByMonsterIds[hitKey] = true;
+            const wTypeDodge = window.GAME_DB.weaponTypes[p.weaponType];
+            if (wTypeDodge && typeof wTypeDodge.onInvulnDodge === 'function') {
+              wTypeDodge.onInvulnDodge(p, m);
+            }
+          }
+          continue;
+        }
 
         if (COMBAT.checkAABB(hb, p)) {
           p.hitByMonsterIds[hitKey] = true;
