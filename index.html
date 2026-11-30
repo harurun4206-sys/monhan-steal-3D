@@ -10,7 +10,14 @@
   <div id="app">
     <header id="top-bar">
       <div class="brand">HUNTING ACTION 3D ENGINE</div>
-      <div id="net-status" class="badge">OFFLINE (1P)</div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <div id="net-status" class="badge">OFFLINE (1P)</div>
+        <div id="zenny-display" class="zenny-badge" title="現在の所持ゼニー">
+          <span class="zenny-coin">z</span>
+          <span id="zenny-amount">1,000</span>
+          <span class="zenny-unit">z</span>
+        </div>
+      </div>
       <div class="top-controls">
         <button id="btn-open-guide" class="btn small" style="border-color:#38bdf8; color:#7dd3fc;">📖 操作確認 (F4)</button>
         <button id="btn-sound" class="btn small">🔊 SOUND: ON</button>

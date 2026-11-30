@@ -188,6 +188,14 @@
     }
   }
 
+  function updateZennyDisplay() {
+    const el = document.getElementById('zenny-amount');
+    if (el && window.SAVE && window.SAVE.data) {
+      el.textContent = (window.SAVE.data.zenny || 0).toLocaleString();
+    }
+  }
+  window.updateZennyDisplay = updateZennyDisplay;
+
   function switchScreen(name) {
     GAME.currentScreen = name;
     document.body.classList.toggle('in-battle', name === 'battle');
@@ -227,10 +235,14 @@
       const cleared = window.SAVE.data.clearedQuests.includes(q.id);
       const card = document.createElement('div');
       card.className = 'quest-card';
+      const rewardStr = (q.rewardZenny || 0).toLocaleString();
       card.innerHTML = `
         <div>
           <div class="quest-title">${q.title} ${cleared ? '✅ CLEAR' : ''}</div>
-          <div class="quest-vol" style="margin: 3px 0 6px;">${q.rank}</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin: 4px 0 6px;">
+            <span class="quest-vol">${q.rank}</span>
+            <span style="font-size:0.82rem; font-weight:bold; color:#fde68a; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.4); padding:1px 8px; border-radius:999px;">💰 報酬金 ${rewardStr} z</span>
+          </div>
           <div class="quest-desc">${q.desc}</div>
         </div>
         <button class="btn primary">クエスト出発</button>
@@ -504,12 +516,21 @@
     }
   }
 
-  // F2 属性弱点表の描画＆開閉
+  // F2 属性弱点表の描画＆開閉（クエスト登場済みモンスターのみ表示）
   function renderWeaknessTable() {
     const tbody = document.getElementById('weakness-table-body');
     if (!tbody) return;
     const DB = window.GAME_DB;
-    const monsters = Object.values(DB.monsters);
+    const unlockedSpecies = new Set();
+    for (const q of DB.quests) {
+      for (const t of (q.targets || [])) {
+        if (t.species) unlockedSpecies.add(t.species);
+      }
+    }
+    for (const m of GAME.monsters) {
+      if (m.species) unlockedSpecies.add(m.species);
+    }
+    const monsters = Object.values(DB.monsters).filter(m => unlockedSpecies.has(m.species));
     const activeSpecies = new Set(GAME.monsters.filter(m => m.hp > 0).map(m => m.species));
     const elemKeys = ['fire', 'water', 'thunder', 'ice', 'dragon'];
 
@@ -838,7 +859,19 @@
   function finishQuest(isClear, message) {
     if (GAME.state === 'result') return;
     GAME.state = 'result';
-    GAME.resultBanner = { isClear, message, timer: 210 };
+
+    let earnedZenny = 0;
+    if (isClear && GAME.activeQuest) {
+      const baseReward = GAME.activeQuest.rewardZenny || 0;
+      const mult = Math.max(0.2, 1.0 - GAME.cartsUsed * 0.2);
+      earnedZenny = Math.round(baseReward * mult);
+      if (earnedZenny > 0 && window.SAVE.addZenny) {
+        window.SAVE.addZenny(earnedZenny);
+        updateZennyDisplay();
+      }
+    }
+
+    GAME.resultBanner = { isClear, message, earnedZenny, timer: 210 };
 
     // ホストがクエスト終了した瞬間、最終のモンスターHP(0)とクリア結果を全ゲストへ即送信！
     if (window.NET.mode === 'host') {
@@ -1035,15 +1068,23 @@
     ctx.textAlign = 'left';
 
     if (GAME.resultBanner) {
-      ctx.fillStyle = 'rgba(0,0,0,0.65)';
-      ctx.fillRect(0, 200, 1100, 140);
+      ctx.fillStyle = 'rgba(0,0,0,0.72)';
+      ctx.fillRect(0, 185, 1100, 175);
       ctx.fillStyle = GAME.resultBanner.isClear ? '#facc15' : '#ef4444';
       ctx.font = 'bold 42px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(GAME.resultBanner.message, 550, 275);
-      ctx.fillStyle = '#e5e7eb';
-      ctx.font = '16px sans-serif';
-      ctx.fillText('まもなく戻ります...', 550, 312);
+      ctx.fillText(GAME.resultBanner.message, 550, 255);
+
+      if (GAME.resultBanner.isClear && GAME.resultBanner.earnedZenny > 0) {
+        const penaltyNote = GAME.cartsUsed > 0 ? `（力尽き ${GAME.cartsUsed}回 減額）` : '';
+        ctx.fillStyle = '#fde68a';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.fillText(`💰 報酬金獲得: +${GAME.resultBanner.earnedZenny.toLocaleString()} z ${penaltyNote}`, 550, 294);
+      }
+
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '15px sans-serif';
+      ctx.fillText('まもなく戻ります...', 550, 330);
       ctx.textAlign = 'left';
 
       GAME.resultBanner.timer--;
@@ -1091,6 +1132,7 @@
   window.addEventListener('DOMContentLoaded', () => {
     registerFallbackSamplesIfEmpty();
     window.SAVE.load();
+    updateZennyDisplay();
     window.RENDERER.init(document.getElementById('game-canvas'));
 
     window.NET.hunterName = window.SAVE.data.hunterName;

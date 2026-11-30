@@ -8,6 +8,7 @@
   const SAVE = window.SAVE = {
     data: {
       hunterName: 'Hunter',
+      zenny: 1000,
       equip: {
         weaponType: 'longsword',
         weaponId: '',
@@ -29,6 +30,9 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         SAVE.data = Object.assign(SAVE.data, parsed);
+        if (typeof SAVE.data.zenny !== 'number' || Number.isNaN(SAVE.data.zenny)) {
+          SAVE.data.zenny = 1000;
+        }
         SAVE.data.equip = Object.assign(
           { weaponType: 'longsword', weaponId: '', armors: { head: '', chest: '', arms: '', waist: '', legs: '' } },
           parsed.equip || {}
@@ -38,6 +42,21 @@
       console.warn('Save load skipped:', e);
     }
     SAVE.ensureValidEquipment();
+  };
+
+  SAVE.addZenny = function (amount) {
+    const add = Math.max(0, Math.floor(amount || 0));
+    SAVE.data.zenny = (SAVE.data.zenny || 0) + add;
+    SAVE.save();
+    return SAVE.data.zenny;
+  };
+
+  SAVE.spendZenny = function (amount) {
+    const cost = Math.max(0, Math.floor(amount || 0));
+    if ((SAVE.data.zenny || 0) < cost) return false;
+    SAVE.data.zenny -= cost;
+    SAVE.save();
+    return true;
   };
 
   SAVE.save = function () {

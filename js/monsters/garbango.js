@@ -690,20 +690,4 @@
       return true;
     }
   });
-
-  // ☆1クエスト「大地を穿つ牙」登録
-  DB.registerQuest({
-    id: 'q_garbango_01',
-    vol: 1,
-    rank: '☆1',
-    title: '大地を穿つ牙',
-    tag: 'GARBANGO HUNT',
-    bgTheme: 'forest',
-    timeLimitSec: 600,
-    maxCarts: 3,
-    desc: '森の奥や岩場に棲む岩猪竜ガルバンゴの狩猟。地面を2回かいたら直線突進の合図。壁に激突させると大きな隙が生まれる。',
-    targets: [
-      { species: 'garbango', spawnX: 820, spawnZ: 0, hpMult: 1.0, atkMult: 1.0 }
-    ]
-  });
 })();

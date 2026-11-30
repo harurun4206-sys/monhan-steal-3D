@@ -706,20 +706,4 @@
       return true;
     }
   });
-
-  // ☆1クエスト「大空を舞う風の跳躍者」登録
-  DB.registerQuest({
-    id: 'q_tornagal_01',
-    vol: 2,
-    rank: '☆1',
-    title: '大空を舞う風の跳躍者',
-    tag: 'TORNAGAL HUNT',
-    bgTheme: 'forest',
-    timeLimitSec: 600,
-    maxCarts: 3,
-    desc: '背中に大きな帆状の膜を持つ飛竜トルナガルの狩猟。長い後脚で高く跳び滑空攻撃を仕掛けるが、着地や突進のあとには大きな隙ができる。',
-    targets: [
-      { species: 'tornagal', spawnX: 840, spawnZ: 0, hpMult: 1.0, atkMult: 1.0 }
-    ]
-  });
 })();

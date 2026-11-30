@@ -672,20 +672,4 @@
       return true;
     }
   });
-
-  // ☆1クエスト登録：熔殻蛙 マグナログ（「黒曜の炉心、目覚める時」）
-  DB.registerQuest({
-    id: 'q_magnalog_01',
-    vol: 1,
-    rank: '☆1',
-    title: '黒曜の炉心、目覚める時',
-    tag: 'MAGNALOG HUNT',
-    bgTheme: 'volcano',
-    timeLimitSec: 600,
-    maxCarts: 3,
-    desc: '火山岩場に潜む熔殻蛙マグナログの狩猟。重厚な押し潰しと熔岩弾に注意。火属性は無効のため、水や氷属性の武器が有効。',
-    targets: [
-      { species: 'magnalog', spawnX: 840, spawnZ: 0, hpMult: 1.0, atkMult: 1.0 }
-    ]
-  });
 })();

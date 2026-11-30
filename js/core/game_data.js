@@ -3,7 +3,43 @@
  * 全コンテンツの受け皿となる中央データベース（プラグイン登録方式）
  */
 (function () {
+  // ★ 難易度（☆1〜☆10）ごとの基本報酬金テーブル（ここを書き換えるだけで一括調整できます）
+  const STAR_REWARD_TABLE = {
+    1:  1000,   // ☆1（fatalis.js）
+    2:  2000,   // ☆2（fatalis1.js）
+    3:  3000,   // ☆3（fatalis2.js）
+    4:  4000,   // ☆4（fatalis3.js）
+    5:  5000,   // ☆5（fatalis4.js）
+    6:  6000,   // ☆6（fatalis5.js）
+    7:  7000,   // ☆7（fatalis6.js）
+    8:  8000,   // ☆8（fatalis7.js）
+    9:  9000,   // ☆9（fatalis8.js）
+    10: 10000   // ☆10（fatalis9.js）
+  };
+
+  function resolveQuestRewardZenny(q) {
+    // クエスト個別に rewardZenny が指定されていればそれを優先
+    if (typeof q.rewardZenny === 'number') return q.rewardZenny;
+
+    // rank（'☆1' や '★10' など）から数字を抽出してテーブル参照
+    if (typeof q.rank === 'string') {
+      const m = q.rank.match(/[☆★]\s*(\d+)/);
+      if (m) {
+        const star = Number(m[1]);
+        if (STAR_REWARD_TABLE[star] !== undefined) return STAR_REWARD_TABLE[star];
+      }
+    }
+
+    // rank に数字がない場合は vol（1〜10）を参照
+    if (typeof q.vol === 'number' && STAR_REWARD_TABLE[q.vol] !== undefined) {
+      return STAR_REWARD_TABLE[q.vol];
+    }
+
+    return 1000;
+  }
+
   const DB = window.GAME_DB = window.GAME_DB || {
+    starRewards: STAR_REWARD_TABLE,
     weaponTypes: {},   // key -> 武器種定義（アクション・描画・UI）
     weapons: [],       // 全武器データ配列
     armors: [],        // 全防具データ配列
@@ -122,6 +158,7 @@
         title: q.title || '無題のクエスト',
         tag: q.tag || '',
         desc: q.desc || '',
+        rewardZenny: resolveQuestRewardZenny(q),
         timeLimitSec: q.timeLimitSec || 600,
         maxCarts: q.maxCarts || 3, // 3乙まで
         bgTheme: q.bgTheme || 'forest',
