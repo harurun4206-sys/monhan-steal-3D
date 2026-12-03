@@ -449,3 +449,228 @@ body.in-battle #battle-footer {
   margin-top: 6px;
   flex-shrink: 0;
 }
+/* ==========================================
+   護石（お守り）スロット専用デザイン（エメラルド × ゴールド）
+   ========================================== */
+.item-row.charm-row {
+  position: relative;
+  margin-top: 4px;
+  padding: 10px 12px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(24, 29, 38, 0.96) 45%, rgba(245, 158, 11, 0.16) 100%);
+  border: 1px solid transparent;
+  border-left: 4px solid #10b981;
+  border-right: 4px solid #f59e0b;
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.12), inset 0 0 12px rgba(245, 158, 11, 0.08);
+}
+
+.charm-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  background: linear-gradient(90deg, #6ee7b7 0%, #fde68a 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.charm-gem {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, #34d399 0%, #fbbf24 100%);
+  border: 1px solid #fef3c7;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.75);
+  flex-shrink: 0;
+}
+
+.charm-select {
+  background-color: #12151c !important;
+  background-image: linear-gradient(180deg, #13221f 0%, #1d1a12 100%) !important;
+  color: #ffffff !important;
+  padding: 5px 10px !important;
+  border: 1px solid #34d399 !important;
+  border-radius: 5px !important;
+  font-weight: bold;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.2);
+}
+
+.charm-select option {
+  background-color: #12151c !important;
+  color: #ffffff !important;
+}
+/* ==========================================
+   護石錬金ガチャUI（エメラルド & ゴールド）
+   ========================================== */
+.charm-gacha-box {
+  margin-top: 12px;
+  padding: 12px;
+  background: #181d26;
+  border: 1px solid #2e3748;
+  border-radius: 8px;
+}
+
+.charm-gacha-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.charm-gacha-btns {
+  display: flex;
+  gap: 8px;
+}
+
+.btn.gacha-single {
+  background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+  border-color: #34d399;
+  color: #fff;
+}
+
+.btn.gacha-single:hover:not(:disabled) {
+  background: linear-gradient(135deg, #10b981 0%, #34d399 100%);
+}
+
+.btn.gacha-multi {
+  background: linear-gradient(135deg, #b45309 0%, #d97706 50%, #f59e0b 100%);
+  border-color: #fbbf24;
+  color: #fff;
+}
+
+.btn.gacha-multi:hover:not(:disabled) {
+  background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gacha-result-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 190px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+.gacha-result-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 0.84rem;
+  background: #12151c;
+}
+
+.gacha-result-item.emerald {
+  border-left: 4px solid #10b981;
+  box-shadow: inset 0 0 10px rgba(16, 185, 129, 0.14);
+}
+
+.gacha-result-item.gold {
+  border-left: 4px solid #f59e0b;
+  box-shadow: inset 0 0 10px rgba(245, 158, 11, 0.16);
+}
+/* ==========================================
+   護石10個単位ページ送り・所持管理・売却UI
+   ========================================== */
+.charm-box-panel {
+  margin-top: 8px;
+  padding: 10px;
+  background: #141922;
+  border: 1px solid #2e3748;
+  border-radius: 8px;
+}
+
+.charm-page-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #293245;
+  font-size: 0.82rem;
+}
+
+.charm-manage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.charm-manage-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #181d26;
+  border: 1px solid #293245;
+  border-radius: 5px;
+  font-size: 0.8rem;
+}
+
+.charm-manage-row.equipped {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.gacha-warning-msg {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: rgba(220, 38, 38, 0.18);
+  border: 1px solid #ef4444;
+  border-radius: 6px;
+  color: #fca5a5;
+  font-size: 0.84rem;
+  font-weight: bold;
+  text-align: center;
+}
+/* ==========================================
+   HR / MR ランクバッジ & 昇格キークエスト演出
+   ========================================== */
+.rank-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  border: 1px solid #38bdf8;
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-weight: 800;
+  font-size: 0.84rem;
+  color: #7dd3fc;
+  box-shadow: inset 0 0 8px rgba(56, 189, 248, 0.2);
+}
+
+.rank-badge.mr-unlocked {
+  border-color: #c084fc;
+  color: #f3e8ff;
+  background: linear-gradient(135deg, #1e293b 0%, #3b0764 100%);
+  box-shadow: 0 0 10px rgba(192, 132, 252, 0.3);
+}
+
+.quest-card.key-quest {
+  border: 2px solid #ef4444;
+  background: linear-gradient(135deg, rgba(153, 27, 27, 0.25) 0%, #222936 55%, rgba(217, 119, 6, 0.18) 100%);
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.22);
+}
+
+.key-quest-badge {
+  display: inline-block;
+  background: linear-gradient(90deg, #dc2626, #ea580c);
+  color: #fff;
+  font-size: 0.74rem;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin-bottom: 4px;
+  letter-spacing: 0.5px;
+}

@@ -93,4 +93,15 @@
       }
     });
   }
+
+  // 護石データ登録
+  DB.registerArmor([
+    {
+      id: 'charm_life_01',
+      slot: 'charm',
+      name: '生命の護石',
+      defense: 0,
+      skills: { health_boost: 1, attack: 1 }
+    }
+  ]);
 })();

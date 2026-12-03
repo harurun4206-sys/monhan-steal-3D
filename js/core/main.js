@@ -196,6 +196,21 @@
   }
   window.updateZennyDisplay = updateZennyDisplay;
 
+  function updateRankDisplay() {
+    const el = document.getElementById('rank-display');
+    if (!el || !window.SAVE || !window.SAVE.data) return;
+    const hr = window.SAVE.data.hr || 1;
+    const mr = window.SAVE.data.mr || 0;
+    if (mr >= 1) {
+      el.textContent = `HR ${hr} / MR ${mr}`;
+      el.classList.add('mr-unlocked');
+    } else {
+      el.textContent = `HR ${hr}`;
+      el.classList.remove('mr-unlocked');
+    }
+  }
+  window.updateRankDisplay = updateRankDisplay;
+
   function switchScreen(name) {
     GAME.currentScreen = name;
     document.body.classList.toggle('in-battle', name === 'battle');
@@ -218,7 +233,7 @@
     }
   }
 
-  // クエストボード描画
+  // クエストボード描画（HR / MR進捗・ランク別受注制限・キークエスト出現制御）
   function renderQuestBoard() {
     const DB = window.GAME_DB;
     const listEl = document.getElementById('quest-list');
@@ -227,25 +242,55 @@
     const wpn = DB.weapons.find(w => w.id === equip.weaponId);
     const wType = DB.weaponTypes[equip.weaponType];
 
-    sumEl.textContent = `装備中: [${wType ? wType.label : ''}] ${wpn ? wpn.name : 'なし'}`;
+    const curHr = window.SAVE.data.hr || 1;
+    const curMr = window.SAVE.data.mr || 0;
+    const promoReady = window.SAVE.isHrPromotionReady();
+
+    // 受注可能な最大☆ランク（MR解放後は☆8以上、それまではHRと同じ☆まで）
+    const maxAllowedStar = curMr >= 1 ? (7 + curMr) : curHr;
+
+    const rankLabel = curMr >= 1 ? `HR ${curHr} / MR ${curMr}` : `HR ${curHr}`;
+    sumEl.innerHTML = `<span style="color:#7dd3fc; font-weight:bold; margin-right:12px;">🎖 ${rankLabel}</span>装備中: [${wType ? wType.label : ''}] ${wpn ? wpn.name : 'なし'}`;
 
     listEl.innerHTML = '';
-    const sorted = [...DB.quests].sort((a, b) => (a.vol - b.vol));
+
+    // 現在のランクで受注可能なクエストのみ抽出（キークエストはHRポイント達成時かつ未クリア時のみ出現）
+    const visibleQuests = DB.quests.filter(q => {
+      const star = q.star || 1;
+      if (q.isKeyQuest) {
+        const targetHr = q.targetHr || (star + 1);
+        const alreadyCleared = window.SAVE.data.clearedQuests.includes(q.id);
+        return !alreadyCleared && curHr === targetHr - 1 && promoReady;
+      }
+      return star <= maxAllowedStar;
+    });
+
+    // キークエストを最上部に表示し、残りは新しい☆ランク順（またはVol順）
+    const sorted = visibleQuests.sort((a, b) => {
+      if (a.isKeyQuest && !b.isKeyQuest) return -1;
+      if (!a.isKeyQuest && b.isKeyQuest) return 1;
+      if ((b.star || 1) !== (a.star || 1)) return (b.star || 1) - (a.star || 1);
+      return (a.vol || 0) - (b.vol || 0);
+    });
+
     for (const q of sorted) {
       const cleared = window.SAVE.data.clearedQuests.includes(q.id);
       const card = document.createElement('div');
-      card.className = 'quest-card';
+      card.className = q.isKeyQuest ? 'quest-card key-quest' : 'quest-card';
       const rewardStr = (q.rewardZenny || 0).toLocaleString();
+
       card.innerHTML = `
         <div>
+          ${q.isKeyQuest ? `<div class="key-quest-badge">🔥 緊急・HR昇格キークエスト</div>` : ''}
           <div class="quest-title">${q.title} ${cleared ? '✅ CLEAR' : ''}</div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin: 4px 0 6px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin: 4px 0 6px; gap:6px; flex-wrap:wrap;">
             <span class="quest-vol">${q.rank}</span>
-            <span style="font-size:0.82rem; font-weight:bold; color:#fde68a; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.4); padding:1px 8px; border-radius:999px;">💰 報酬金 ${rewardStr} z</span>
+            ${q.isKeyQuest ? `<span style="font-size:0.78rem; font-weight:bold; color:#fca5a5;">⚔️ クリアで HR ${q.targetHr} 昇格！</span>` : ''}
+            <span style="font-size:0.82rem; font-weight:bold; color:#fde68a; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.4); padding:1px 8px; border-radius:999px;">💰 ${rewardStr} z</span>
           </div>
           <div class="quest-desc">${q.desc}</div>
         </div>
-        <button class="btn primary">クエスト出発</button>
+        <button class="btn primary">${q.isKeyQuest ? '🔥 昇格試験に出発' : 'クエスト出発'}</button>
       `;
       card.querySelector('button').addEventListener('click', () => {
         window.SOUND.playSE('ui');
@@ -313,16 +358,61 @@
       wListEl.appendChild(row);
     }
 
-    const slotLabels = { head: '頭', chest: '胴', arms: '腕', waist: '腰', legs: '脚' };
+    // 護石の売値計算（(i)1種Lv1:1000z / (ii)1種Lv2:2500z / (iii)2種1,1:3000z / (iv)2種1,2:4000z / (v)2種2,2:7500z）
+    const getCharmSellPrice = (charm) => {
+      const lvs = Object.values(charm.skills || {}).sort((a, b) => a - b);
+      if (lvs.length === 1) {
+        return lvs[0] >= 2 ? 2500 : 1000;
+      }
+      if (lvs.length >= 2) {
+        if (lvs[0] >= 2 && lvs[1] >= 2) return 7500;
+        if (lvs[1] >= 2) return 4000;
+        return 3000;
+      }
+      return 1000;
+    };
+
+    const allCharms = DB.armors.filter(a => a.slot === 'charm');
+    const CHARM_MAX = 100;
+    const CHARM_PAGE_SIZE = 10;
+    const totalCharmPages = Math.max(1, Math.ceil(allCharms.length / CHARM_PAGE_SIZE));
+    if (typeof GAME.charmPage !== 'number' || GAME.charmPage < 0) GAME.charmPage = 0;
+    if (GAME.charmPage >= totalCharmPages) GAME.charmPage = totalCharmPages - 1;
+
+    const pageStart = GAME.charmPage * CHARM_PAGE_SIZE;
+    const pagedCharms = allCharms.slice(pageStart, pageStart + CHARM_PAGE_SIZE);
+
+    const slotLabels = { head: '頭', chest: '胴', arms: '腕', waist: '腰', legs: '脚', charm: '護石' };
     armorEl.innerHTML = '';
     for (const [slotKey, slotName] of Object.entries(slotLabels)) {
-      const candidates = DB.armors.filter(a => a.slot === slotKey);
+      const isCharm = slotKey === 'charm';
+      // 護石プルダウンは現在のページ（10個単位）＋装備中護石を表示
+      let candidates = isCharm ? [...pagedCharms] : DB.armors.filter(a => a.slot === slotKey);
+      if (isCharm && equip.armors.charm) {
+        const equippedObj = allCharms.find(c => c.id === equip.armors.charm);
+        if (equippedObj && !candidates.some(c => c.id === equippedObj.id)) {
+          candidates.unshift(equippedObj);
+        }
+      }
+
       const row = document.createElement('div');
-      row.className = 'item-row';
+      row.className = isCharm ? 'item-row charm-row' : 'item-row';
       const select = document.createElement('select');
-      select.style.cssText = 'background:#12151c;color:#fff;padding:4px 8px;border:1px solid #3f4b63;border-radius:4px;';
+      if (isCharm) {
+        select.className = 'charm-select';
+      } else {
+        select.style.cssText = 'background:#12151c;color:#fff;padding:4px 8px;border:1px solid #3f4b63;border-radius:4px;';
+      }
       select.innerHTML = `<option value="">-- 装備なし --</option>` +
-        candidates.map(a => `<option value="${a.id}" ${equip.armors[slotKey] === a.id ? 'selected' : ''}>${a.name} (防+${a.defense})</option>`).join('');
+        candidates.map(a => {
+          const skText = Object.entries(a.skills || {})
+            .map(([k, lv]) => `${DB.skills[k] ? DB.skills[k].name : k}Lv${lv}`)
+            .join(' / ');
+          const label = isCharm
+            ? `${a.name}${skText ? ` (${skText})` : ''}`
+            : `${a.name} (防+${a.defense})`;
+          return `<option value="${a.id}" ${equip.armors[slotKey] === a.id ? 'selected' : ''}>${label}</option>`;
+        }).join('');
       select.addEventListener('change', () => {
         equip.armors[slotKey] = select.value;
         window.SAVE.save();
@@ -330,10 +420,95 @@
         window.SOUND.playSE('ui');
         renderEquipScreen();
       });
-      row.innerHTML = `<span>${slotName}防具</span>`;
+      row.innerHTML = isCharm
+        ? `<span class="charm-label"><span class="charm-gem"></span>護石 (${allCharms.length}/${CHARM_MAX})</span>`
+        : `<span>${slotName}防具</span>`;
       row.appendChild(select);
       armorEl.appendChild(row);
     }
+
+    // 護石10個単位ページ切り替え＆整理（売却）ボックス
+    const charmBoxPanel = document.createElement('div');
+    charmBoxPanel.className = 'charm-box-panel';
+    charmBoxPanel.innerHTML = `
+      <div class="charm-page-bar">
+        <button id="btn-charm-prev" class="btn small" ${GAME.charmPage <= 0 ? 'disabled' : ''}>◀ 前へ</button>
+        <span style="font-weight:bold; color:#fde68a;">護石ボックス Page ${GAME.charmPage + 1} / ${totalCharmPages}（所持: ${allCharms.length}/${CHARM_MAX}）</span>
+        <button id="btn-charm-next" class="btn small" ${GAME.charmPage >= totalCharmPages - 1 ? 'disabled' : ''}>次へ ▶</button>
+      </div>
+      <div class="charm-manage-list" id="charm-manage-list"></div>
+    `;
+    armorEl.appendChild(charmBoxPanel);
+
+    charmBoxPanel.querySelector('#btn-charm-prev').addEventListener('click', () => {
+      if (GAME.charmPage > 0) {
+        GAME.charmPage--;
+        window.SOUND.playSE('ui');
+        renderEquipScreen();
+      }
+    });
+    charmBoxPanel.querySelector('#btn-charm-next').addEventListener('click', () => {
+      if (GAME.charmPage < totalCharmPages - 1) {
+        GAME.charmPage++;
+        window.SOUND.playSE('ui');
+        renderEquipScreen();
+      }
+    });
+
+    const manageListEl = charmBoxPanel.querySelector('#charm-manage-list');
+    pagedCharms.forEach((c, idx) => {
+      const num = pageStart + idx + 1;
+      const isEquipped = equip.armors.charm === c.id;
+      const isInitial = c.id === 'charm_life_01';
+      const isGold = c.charmColor === 'gold';
+      const badge = isInitial ? '💎' : (isGold ? '🟡' : '🟢');
+      const skText = Object.entries(c.skills || {})
+        .map(([k, lv]) => `${DB.skills[k] ? DB.skills[k].name : k}Lv.${lv}`)
+        .join(' / ');
+      const sellPrice = getCharmSellPrice(c);
+
+      const mRow = document.createElement('div');
+      mRow.className = `charm-manage-row ${isEquipped ? 'equipped' : ''}`;
+      mRow.innerHTML = `
+        <div style="min-width:0; flex:1;">
+          <div style="font-weight:bold; color:${isGold ? '#fde68a' : '#6ee7b7'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+            #${num} ${badge} ${c.name}
+          </div>
+          <div style="font-size:0.74rem; color:#cbd5e1;">${skText}</div>
+        </div>
+        <div style="display:flex; gap:4px; flex-shrink:0;">
+          <button class="btn small" data-act="equip" ${isEquipped ? 'disabled' : ''}>${isEquipped ? '装備中' : '装備'}</button>
+          ${isInitial
+            ? `<span style="font-size:0.72rem; color:#94a3b8; padding:4px 6px;">初期配布</span>`
+            : `<button class="btn small danger" data-act="sell">売却 +${sellPrice.toLocaleString()}z</button>`
+          }
+        </div>
+      `;
+
+      mRow.querySelector('[data-act="equip"]').addEventListener('click', () => {
+        equip.armors.charm = c.id;
+        window.SAVE.save();
+        window.NET.syncLocalProfile();
+        window.SOUND.playSE('ui');
+        renderEquipScreen();
+      });
+
+      const sellBtn = mRow.querySelector('[data-act="sell"]');
+      if (sellBtn) {
+        sellBtn.addEventListener('click', () => {
+          if (window.SAVE.deleteCraftedCharm(c.id)) {
+            window.SAVE.addZenny(sellPrice);
+            updateZennyDisplay();
+            window.NET.syncLocalProfile();
+            window.SOUND.playSE('ui');
+            GAME.charmGachaWarning = '';
+            renderEquipScreen();
+          }
+        });
+      }
+
+      manageListEl.appendChild(mRow);
+    });
 
     const stats = window.ENTITY.computePlayerStats(equip);
     const wpn = DB.weapons.find(w => w.id === equip.weaponId);
@@ -343,6 +518,128 @@
     skillEl.innerHTML = skillEntries.length === 0
       ? '発動スキル: なし'
       : '発動スキル: ' + skillEntries.map(([k, lv]) => `${DB.skills[k] ? DB.skills[k].name : k} Lv.${lv}`).join(' / ');
+
+    // --- 🔮 護石錬金ガチャUI（1回 10,000z / 10回 100,000z / 上限100個） ---
+    const armorBox = armorEl.parentElement;
+    if (armorBox) {
+      let gachaBox = document.getElementById('charm-gacha-box');
+      if (!gachaBox) {
+        gachaBox = document.createElement('div');
+        gachaBox.id = 'charm-gacha-box';
+        gachaBox.className = 'charm-gacha-box';
+        armorBox.appendChild(gachaBox);
+      }
+
+      const currentZenny = window.SAVE.data.zenny || 0;
+      const canSingle = currentZenny >= 10000;
+      const canMulti = currentZenny >= 100000;
+
+      gachaBox.innerHTML = `
+        <div class="charm-gacha-header">
+          <div>
+            <strong style="color:#fde68a; font-size:0.92rem;">🔮 護石錬金ガチャ（所持 ${allCharms.length}/${CHARM_MAX}）</strong>
+            <div style="font-size:0.76rem; color:#94a3b8;">全スキルからランダム1〜2種（各Lv1〜2）が発現！</div>
+          </div>
+          <div class="charm-gacha-btns">
+            <button id="btn-gacha-1" class="btn small gacha-single" ${canSingle ? '' : 'disabled'}>1回引く (10,000z)</button>
+            <button id="btn-gacha-10" class="btn small gacha-multi" ${canMulti ? '' : 'disabled'}>10回引く (100,000z)</button>
+          </div>
+        </div>
+        ${GAME.charmGachaWarning ? `<div class="gacha-warning-msg">⚠️ ${GAME.charmGachaWarning}</div>` : ''}
+        <div id="charm-gacha-results"></div>
+      `;
+
+      const renderGachaResults = (list) => {
+        const resEl = gachaBox.querySelector('#charm-gacha-results');
+        if (!resEl || !list || list.length === 0) return;
+        resEl.innerHTML = `
+          <div style="font-size:0.78rem; color:#a7f3d0; font-weight:bold; margin-top:6px;">✨ 錬金結果</div>
+          <div class="gacha-result-list">
+            ${list.map(c => {
+              const isGold = c.charmColor === 'gold';
+              const badge = isGold ? '🟡' : '🟢';
+              const skText = Object.entries(c.skills || {})
+                .map(([k, lv]) => `${DB.skills[k] ? DB.skills[k].name : k} Lv.${lv}`)
+                .join(' / ');
+              return `
+                <div class="gacha-result-item ${isGold ? 'gold' : 'emerald'}">
+                  <span style="font-weight:bold; color:${isGold ? '#fde68a' : '#6ee7b7'};">${badge} ${c.name}</span>
+                  <span style="color:#e2e8f0; font-weight:bold;">${skText}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      };
+
+      if (GAME.lastCharmGachaResults) {
+        renderGachaResults(GAME.lastCharmGachaResults);
+      }
+
+      const executeCharmGacha = (count, cost) => {
+        const currentTotal = DB.armors.filter(a => a.slot === 'charm').length;
+        // 所持上限100チェック（100個以上、または今回の回数で100個を超える場合）
+        if (currentTotal >= CHARM_MAX || currentTotal + count > CHARM_MAX) {
+          GAME.charmGachaWarning = '空きがたりません。整理しましょう。';
+          window.SOUND.playSE('hurt');
+          renderEquipScreen();
+          return;
+        }
+
+        const skillKeys = Object.keys(DB.skills || {});
+        if (skillKeys.length === 0) return;
+        if (!window.SAVE.spendZenny(cost)) return;
+
+        GAME.charmGachaWarning = '';
+        updateZennyDisplay();
+        const results = [];
+
+        for (let i = 0; i < count; i++) {
+          const isGold = Math.random() < 0.5;
+          const charmColor = isGold ? 'gold' : 'emerald';
+          const numSkills = (skillKeys.length >= 2 && Math.random() < 0.5) ? 2 : 1;
+
+          const pool = [...skillKeys];
+          const pickedSkills = {};
+          for (let s = 0; s < numSkills; s++) {
+            const pickIdx = Math.floor(Math.random() * pool.length);
+            const skKey = pool.splice(pickIdx, 1)[0];
+            const lv = Math.random() < 0.5 ? 1 : 2;
+            pickedSkills[skKey] = lv;
+          }
+
+          const skNames = Object.keys(pickedSkills)
+            .map(k => DB.skills[k] ? DB.skills[k].name : k)
+            .join('・');
+          const prefix = isGold ? '黄金の護石' : '翠玉の護石';
+          const charmObj = {
+            id: `charm_gacha_${Date.now()}_${Math.floor(Math.random() * 100000)}_${i}`,
+            slot: 'charm',
+            name: `${prefix}【${skNames}】`,
+            defense: 0,
+            charmColor,
+            skills: pickedSkills
+          };
+
+          DB.registerArmor(charmObj);
+          window.SAVE.data.craftedCharms.push(charmObj);
+          results.push(charmObj);
+        }
+
+        window.SAVE.save();
+        GAME.lastCharmGachaResults = results;
+        // 新しく引いた護石がある最後のページへ自動移動
+        const newTotal = DB.armors.filter(a => a.slot === 'charm').length;
+        GAME.charmPage = Math.max(0, Math.ceil(newTotal / CHARM_PAGE_SIZE) - 1);
+        window.SOUND.playSE(count >= 10 ? 'clear' : 'crit');
+        renderEquipScreen();
+      };
+
+      const btn1 = gachaBox.querySelector('#btn-gacha-1');
+      const btn10 = gachaBox.querySelector('#btn-gacha-10');
+      if (btn1) btn1.addEventListener('click', () => executeCharmGacha(1, 10000));
+      if (btn10) btn10.addEventListener('click', () => executeCharmGacha(10, 100000));
+    }
 
     // --- 持ち物ポーチ＆無限アイテムボックス補充UI ---
     const pouch = ensurePlayerPouch();
@@ -516,15 +813,41 @@
     }
   }
 
-  // F2 属性弱点表の描画＆開閉（クエスト登場済みモンスターのみ表示）
+  // F2 属性弱点表の描画＆開閉（現在のHR/MRで解禁済みのクエスト・緊急出現中・クリア済み・戦闘中のみ表示）
   function renderWeaknessTable() {
     const tbody = document.getElementById('weakness-table-body');
     if (!tbody) return;
     const DB = window.GAME_DB;
+    const save = (window.SAVE && window.SAVE.data) || {};
+    const curHr = save.hr || 1;
+    const curMr = save.mr || 0;
+    const maxAllowedStar = curMr >= 1 ? (7 + curMr) : curHr;
+    const promoReady = window.SAVE && typeof window.SAVE.isHrPromotionReady === 'function'
+      ? window.SAVE.isHrPromotionReady()
+      : false;
+    const clearedList = Array.isArray(save.clearedQuests) ? save.clearedQuests : [];
+
     const unlockedSpecies = new Set();
     for (const q of DB.quests) {
-      for (const t of (q.targets || [])) {
-        if (t.species) unlockedSpecies.add(t.species);
+      const star = q.star || 1;
+      const isCleared = clearedList.includes(q.id);
+      let isAvailable = false;
+
+      if (isCleared) {
+        isAvailable = true;
+      } else if (q.isKeyQuest) {
+        // 昇格キークエスト限定モンスターは「緊急クエスト出現中」になったら解禁！
+        const targetHr = q.targetHr || (star + 1);
+        isAvailable = (curHr === targetHr - 1 && promoReady);
+      } else {
+        // 通常クエストに登場するモンスターは、現在のランクで受注可能になったら解禁
+        isAvailable = (star <= maxAllowedStar);
+      }
+
+      if (isAvailable) {
+        for (const t of (q.targets || [])) {
+          if (t.species) unlockedSpecies.add(t.species);
+        }
       }
     }
     for (const m of GAME.monsters) {
@@ -861,6 +1184,7 @@
     GAME.state = 'result';
 
     let earnedZenny = 0;
+    let rankNote = '';
     if (isClear && GAME.activeQuest) {
       const baseReward = GAME.activeQuest.rewardZenny || 0;
       const mult = Math.max(0.2, 1.0 - GAME.cartsUsed * 0.2);
@@ -869,9 +1193,26 @@
         window.SAVE.addZenny(earnedZenny);
         updateZennyDisplay();
       }
+
+      // HR / MR ポイント付与またはキークエスト昇格処理（ポイント数値は非表示）
+      if (GAME.activeQuest.isKeyQuest) {
+        const promo = window.SAVE.promoteHunterRank(GAME.activeQuest.targetHr);
+        updateRankDisplay();
+        rankNote = promo.unlockedMr
+          ? `🎊 昇格達成！ HR ${promo.newHr} ＆ MR 1 解放！`
+          : `🎊 昇格試験達成！ HR ${promo.newHr} に昇格！`;
+      } else {
+        const res = window.SAVE.grantQuestRankPoints(GAME.activeQuest);
+        updateRankDisplay();
+        if (res.type === 'hr' && res.unlockedKey) {
+          rankNote = `🔥 緊急・HR昇格キークエストが出現しました！`;
+        } else if (res.type === 'mr' && res.mrUp) {
+          rankNote = `✨ マスターランク上昇！ MR ${window.SAVE.data.mr} になりました！`;
+        }
+      }
     }
 
-    GAME.resultBanner = { isClear, message, earnedZenny, timer: 210 };
+    GAME.resultBanner = { isClear, message, earnedZenny, rankNote, timer: 220 };
 
     // ホストがクエスト終了した瞬間、最終のモンスターHP(0)とクリア結果を全ゲストへ即送信！
     if (window.NET.mode === 'host') {
@@ -1078,13 +1419,19 @@
       if (GAME.resultBanner.isClear && GAME.resultBanner.earnedZenny > 0) {
         const penaltyNote = GAME.cartsUsed > 0 ? `（力尽き ${GAME.cartsUsed}回 減額）` : '';
         ctx.fillStyle = '#fde68a';
-        ctx.font = 'bold 20px sans-serif';
-        ctx.fillText(`💰 報酬金獲得: +${GAME.resultBanner.earnedZenny.toLocaleString()} z ${penaltyNote}`, 550, 294);
+        ctx.font = 'bold 19px sans-serif';
+        ctx.fillText(`💰 報酬金獲得: +${GAME.resultBanner.earnedZenny.toLocaleString()} z ${penaltyNote}`, 550, 288);
+      }
+
+      if (GAME.resultBanner.isClear && GAME.resultBanner.rankNote) {
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = 'bold 18px sans-serif';
+        ctx.fillText(GAME.resultBanner.rankNote, 550, 316);
       }
 
       ctx.fillStyle = '#cbd5e1';
-      ctx.font = '15px sans-serif';
-      ctx.fillText('まもなく戻ります...', 550, 330);
+      ctx.font = '14px sans-serif';
+      ctx.fillText('まもなく戻ります...', 550, 344);
       ctx.textAlign = 'left';
 
       GAME.resultBanner.timer--;
@@ -1133,6 +1480,7 @@
     registerFallbackSamplesIfEmpty();
     window.SAVE.load();
     updateZennyDisplay();
+    updateRankDisplay();
     window.RENDERER.init(document.getElementById('game-canvas'));
 
     window.NET.hunterName = window.SAVE.data.hunterName;

@@ -27,7 +27,7 @@
       skillLevels: {}
     };
 
-    const slots = ['head', 'chest', 'arms', 'waist', 'legs'];
+    const slots = ['head', 'chest', 'arms', 'waist', 'legs', 'charm'];
     for (const slot of slots) {
       const armorId = equipState.armors[slot];
       const armor = DB.armors.find(a => a.id === armorId);

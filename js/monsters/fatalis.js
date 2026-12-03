@@ -4,7 +4,7 @@
  */
 (function () {
   // index.htmlを編集せずにモンスター定義ファイルを自動読み込み
-  for (const file of ['garbango.js', 'tornagal.js', 'magnalog.js', 'meteorus.js', 'miraboreas.js']) {
+  for (const file of ['garbango.js', 'tornagal.js', 'magnalog.js', 'meteorus.js', 'sandrave.js', 'valzekt.js', 'miraboreas.js']) {
     if (!document.querySelector(`script[src*="${file}"]`)) {
       const s = document.createElement('script');
       s.src = `js/monsters/${file}`;
@@ -29,6 +29,7 @@
     id: 'q_garbango_01',
     vol: 1,
     rank: '☆1',
+    rankPoints: 100,
     title: '大地を穿つ牙',
     tag: 'GARBANGO HUNT',
     bgTheme: 'forest',
@@ -45,12 +46,13 @@
     id: 'q_tornagal_01',
     vol: 2,
     rank: '☆1',
+    rankPoints: 100,
     title: '大空を舞う風の跳躍者',
     tag: 'TORNAGAL HUNT',
-    bgTheme: 'forest',
+    bgTheme: 'canyon',
     timeLimitSec: 600,
     maxCarts: 3,
-    desc: '背中に大きな帆状の膜を持つ飛竜トルナガルの狩猟。長い後脚で高く跳び滑空攻撃を仕掛けるが、着地や突進のあとには大きな隙ができる。',
+    desc: '風吹き抜ける渓谷に棲む帆跳竜トルナガルの狩猟。長い後脚で高く跳び滑空攻撃を仕掛けるが、着地や突進のあとには大きな隙ができる。',
     targets: [
       { species: 'tornagal', spawnX: 840, spawnZ: 0, hpMult: 4.762, atkMult: 1.0 }
     ]
@@ -61,6 +63,7 @@
     id: 'q_magnalog_01',
     vol: 3,
     rank: '☆1',
+    rankPoints: 100,
     title: '黒曜の炉心、目覚める時',
     tag: 'MAGNALOG HUNT',
     bgTheme: 'volcano',
@@ -77,14 +80,51 @@
     id: 'q_meteorus_01',
     vol: 4,
     rank: '☆1',
+    rankPoints: 100,
     title: '空翔る羽の試練',
     tag: 'METEORUS HUNT',
-    bgTheme: 'forest',
+    bgTheme: 'highland',
     timeLimitSec: 600,
     maxCarts: 3,
-    desc: '夜空を纏いし、空の狩人――草原や高原の上空を舞う鳥竜種メテオルスの狩猟。空中での急旋回や急降下攻撃を仕掛けるが、着地後に大きな隙が生まれる。',
+    desc: '夜空を纏いし、空の狩人――星降る高原の上空を舞う鳥竜種メテオルスの狩猟。空中での急旋回や急降下攻撃を仕掛けるが、着地後に大きな隙が生まれる。',
     targets: [
       { species: 'meteorus', spawnX: 840, spawnZ: 0, hpMult: 1.0, atkMult: 1.0 }
+    ]
+  });
+
+  // 5. 大砂の耳獣 サンドラーヴ（「白砂に潜む狩人よ」）
+  DB.registerQuest({
+    id: 'q_sandrave_01',
+    vol: 5,
+    rank: '☆1',
+    rankPoints: 100,
+    title: '白砂に潜む狩人よ',
+    tag: 'SANDRAVE HUNT',
+    bgTheme: 'desert',
+    timeLimitSec: 600,
+    maxCarts: 3,
+    desc: '砂塵を駆ける、紅眼の白獣――巨大な耳と長い尾を持つ牙獣種サンドラーヴの狩猟。怒り状態になると目が赤く輝き、毛並みが漆黒に染まって俊敏性が跳ね上がる。',
+    targets: [
+      { species: 'sandrave', spawnX: 840, spawnZ: 0, hpMult: 1.0, atkMult: 1.0 }
+    ]
+  });
+
+  // 【緊急・HR2昇格キークエスト】遺雷獣 ヴァルゼクト（「遺跡に眠る、雷の支配者」）
+  DB.registerQuest({
+    id: 'q_valzekt_key_hr2',
+    vol: 6,
+    rank: '☆1',
+    isKeyQuest: true,
+    targetHr: 2,
+    rewardZenny: 2000,
+    title: '【緊急】遺跡に眠る、雷の支配者',
+    tag: 'VALZEKT URGENT HUNT',
+    bgTheme: 'ruins',
+    timeLimitSec: 600,
+    maxCarts: 3,
+    desc: '古代遺跡の奥に潜む遺雷獣ヴァルゼクトの緊急討伐。背中の紫黒結晶に雷を蓄え、全身放電や遺跡崩しを仕掛ける。氷属性が有効。討伐でHR2へ昇格！',
+    targets: [
+      { species: 'valzekt', spawnX: 840, spawnZ: 0, hpMult: 1.0, atkMult: 1.0 }
     ]
   });
 })();

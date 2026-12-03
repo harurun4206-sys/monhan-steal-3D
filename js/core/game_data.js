@@ -145,16 +145,31 @@
     }, def);
   };
 
+  function resolveQuestStar(q) {
+    if (typeof q.star === 'number') return q.star;
+    if (typeof q.rank === 'string') {
+      const m = q.rank.match(/[☆★]\s*(\d+)/);
+      if (m) return Number(m[1]);
+    }
+    return 1;
+  }
+
   // 6. クエストの登録
   DB.registerQuest = function (data) {
     const list = Array.isArray(data) ? data : [data];
     for (const q of list) {
       if (!q || !q.id) continue;
       const idx = DB.quests.findIndex(x => x.id === q.id);
+      const star = resolveQuestStar(q);
+      const isKeyQuest = !!q.isKeyQuest;
       const item = Object.assign({
         id: q.id,
         vol: q.vol || 1,
-        rank: q.rank || '★1',
+        star,
+        rank: q.rank || `☆${star}`,
+        isKeyQuest,
+        targetHr: q.targetHr || (isKeyQuest ? star + 1 : 0),
+        rankPoints: isKeyQuest ? 0 : (typeof q.rankPoints === 'number' ? q.rankPoints : 100),
         title: q.title || '無題のクエスト',
         tag: q.tag || '',
         desc: q.desc || '',
@@ -162,8 +177,9 @@
         timeLimitSec: q.timeLimitSec || 600,
         maxCarts: q.maxCarts || 3, // 3乙まで
         bgTheme: q.bgTheme || 'forest',
-        targets: q.targets || [] // [{ species: 'rathalos', hpMult: 1.0, atkMult: 1.0, spawnX: 780 }]
+        targets: q.targets || []
       }, q);
+      if (item.isKeyQuest) item.rankPoints = 0;
       if (idx >= 0) DB.quests[idx] = item;
       else DB.quests.push(item);
     }
