@@ -211,22 +211,231 @@
   }
   window.updateRankDisplay = updateRankDisplay;
 
+  // 狩猟の里（拠点）NPC＆施設定義
+  const VILLAGE_NPCS = [
+    {
+      id: 'receptionist',
+      kind: 'human',
+      title: '👘 受付嬢アヤナ（クエスト窓口）',
+      prompt: 'クエストを受注する',
+      x: 315,
+      y: 470,
+      z: -125,
+      facing: 1,
+      robeColor: 0xdc2626,
+      sashColor: 0xfef08a,
+      hairColor: 0x1e1b4b,
+      action: 'quest'
+    },
+    {
+      id: 'blacksmith',
+      kind: 'human',
+      title: '🔨 鍛冶屋ユウチ（加工屋）',
+      prompt: '武器・防具を作る／装備する',
+      x: 585,
+      y: 470,
+      z: -125,
+      facing: -1,
+      robeColor: 0x1e3a8a,
+      sashColor: 0xf97316,
+      hairColor: 0x475569,
+      action: 'equip'
+    },
+    {
+      id: 'itembox',
+      kind: 'chest',
+      title: '📦 アイテムBOX・素材管理',
+      prompt: 'アイテム補充・素材BOXを見る',
+      x: 965,
+      y: 470,
+      z: -135,
+      facing: -1,
+      action: 'equip_box'
+    },
+    {
+      id: 'multiboard',
+      kind: 'board',
+      title: '📜 集会所マルチ掲示板',
+      prompt: 'マルチプレイロビーへ',
+      x: 760,
+      y: 470,
+      z: -175,
+      facing: 1,
+      action: 'multi'
+    }
+  ];
+
+  function enterVillage() {
+    GAME.state = 'village';
+    GAME.activeQuest = null;
+    if (window.COMBAT && window.COMBAT.resetEffects) window.COMBAT.resetEffects();
+    if (window.RENDERER && window.RENDERER.cleanupUnusedMeshes) {
+      window.RENDERER.cleanupUnusedMeshes(new Set());
+    }
+
+    const equipData = window.SAVE.data.equip;
+    const prevPlayer = GAME.villagePlayer;
+    const pl = window.ENTITY.createPlayer(
+      window.NET.localId || 'local',
+      window.SAVE.data.hunterName || 'Hunter',
+      equipData,
+      prevPlayer ? prevPlayer.x : 450,
+      prevPlayer ? prevPlayer.z : 20
+    );
+    GAME.villagePlayer = pl;
+    GAME.players = [pl];
+    GAME.monsters = [];
+
+    if (window.SOUND && window.SOUND.playBGM) {
+      window.SOUND.playBGM('village');
+    }
+    switchScreen('village');
+  }
+
+  function getNearbyVillageNPC() {
+    const p = GAME.villagePlayer;
+    if (!p) return null;
+    let best = null;
+    let bestDist = 115;
+    for (const npc of VILLAGE_NPCS) {
+      const dist = Math.hypot((p.x + p.w / 2) - npc.x, (p.z || 0) - npc.z);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = npc;
+      }
+    }
+    return best;
+  }
+
+  function interactVillageNPC(npc) {
+    if (!npc) return;
+    window.SOUND.playSE('ui');
+    if (npc.action === 'quest') {
+      switchScreen('quest');
+    } else if (npc.action === 'equip') {
+      switchScreen('smith');
+    } else if (npc.action === 'equip_box') {
+      switchScreen('equip');
+      setTimeout(() => {
+        const box = document.getElementById('equip-pouch-box');
+        if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    } else if (npc.action === 'multi') {
+      switchScreen('multi');
+    }
+  }
+
+  function updateVillage() {
+    const p = GAME.villagePlayer;
+    if (!p) return;
+
+    const speed = 5.2;
+    let vx = 0;
+    let vz = 0;
+    if (GAME.keys['KeyA'] || GAME.keys['ArrowLeft'])  vx -= speed;
+    if (GAME.keys['KeyD'] || GAME.keys['ArrowRight']) vx += speed;
+    if (GAME.keys['KeyW'] || GAME.keys['ArrowUp'])    vz -= speed * 0.85;
+    if (GAME.keys['KeyS'] || GAME.keys['ArrowDown'])  vz += speed * 0.85;
+
+    if (vx !== 0) p.facing = vx > 0 ? 1 : -1;
+    p.x = Math.max(120, Math.min(1150, p.x + vx));
+    p.z = Math.max(-160, Math.min(210, (p.z || 0) + vz));
+    p.state = (vx !== 0 || vz !== 0) ? 'run' : 'idle';
+
+    // ジャンプ動作
+    if (GAME.keys['Space'] && p.y >= window.ENTITY.GROUND_Y) {
+      p.vy = -10.5;
+      window.SOUND.playSE('dodge');
+    }
+    p.y += (p.vy || 0);
+    if (p.y < window.ENTITY.GROUND_Y) {
+      p.vy = (p.vy || 0) + window.ENTITY.GRAVITY;
+    } else {
+      p.y = window.ENTITY.GROUND_Y;
+      p.vy = 0;
+    }
+
+    window.RENDERER.updateCamera(p, window.ENTITY.WORLD_WIDTH);
+  }
+
+  function drawVillage() {
+    const R = window.RENDERER;
+    const ctx = R.ctx;
+    const p = GAME.villagePlayer;
+    if (!ctx || !p) return;
+
+    R.beginFrame('village', window.ENTITY.GROUND_Y);
+
+    const activeKeys = new Set();
+    const nearby = getNearbyVillageNPC();
+
+    for (const npc of VILLAGE_NPCS) {
+      activeKeys.add('village_npc_' + npc.id);
+      R.drawVillageNPC(npc, nearby && nearby.id === npc.id);
+    }
+
+    activeKeys.add('player_' + p.id);
+    R.drawPlayer(p, true);
+
+    if (R.cleanupUnusedMeshes) {
+      R.cleanupUnusedMeshes(activeKeys);
+    }
+
+    drawProjectedEffects(ctx, R);
+    R.endFrame();
+
+    // 狩猟の里 画面上部タイトルバッジ＆操作ヒント
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.76)';
+    ctx.fillRect(18, 16, 330, 56);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(18, 16, 330, 56);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText('🏯 狩猟の里・カムラ風拠点', 30, 39);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '12px sans-serif';
+    ctx.fillText('WASDで移動 ／ 受付嬢・鍛冶屋に近づいて [F] で会話', 30, 60);
+
+    if (nearby) {
+      ctx.fillStyle = 'rgba(234, 179, 8, 0.92)';
+      ctx.fillRect(380, 514, 340, 32);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`▶ [F] または [Enter] で ${nearby.prompt}`, 550, 535);
+      ctx.textAlign = 'left';
+    }
+  }
+
   function switchScreen(name) {
     GAME.currentScreen = name;
+    const is3DView = (name === 'battle' || name === 'village');
     document.body.classList.toggle('in-battle', name === 'battle');
     document.querySelectorAll('.screen').forEach(el => el.classList.remove('active'));
-    const target = document.getElementById(`screen-${name}`);
+
+    // 里画面もバトル画面と同じ3Dビューポート（screen-battle）を共有して描画
+    const target = document.getElementById(is3DView ? 'screen-battle' : `screen-${name}`);
     if (target) target.classList.add('active');
 
-    ['quest', 'equip', 'multi'].forEach(nav => {
+    // 里画面ではリタイアボタンを隠し、操作ガイドを里用に切り替え
+    const abandonBtn = document.getElementById('btn-abandon-quest');
+    const guideEl = document.getElementById('weapon-controls-guide');
+    if (abandonBtn) abandonBtn.style.display = (name === 'battle') ? 'inline-block' : 'none';
+    if (guideEl && name === 'village') {
+      guideEl.innerHTML = '里の操作: 移動 <span class="key">WASD</span> ｜ ジャンプ <span class="key">Space</span> ｜ 話しかける <span class="key">F</span> / <span class="key">Enter</span> ｜ 弱点表 <span class="key">F2</span>';
+    }
+
+    ['village', 'equip', 'multi'].forEach(nav => {
       const btn = document.getElementById(`btn-nav-${nav}`);
-      if (btn) btn.classList.toggle('active', nav === name);
+      if (btn) btn.classList.toggle('active', nav === name || ((name === 'quest' || name === 'smith') && nav === 'village'));
     });
 
     if (name === 'quest') renderQuestBoard();
     if (name === 'equip') renderEquipScreen();
+    if (name === 'smith') renderSmithScreen();
     if (name === 'multi') renderMultiLobby();
-    if (name === 'battle') {
+    if (is3DView) {
       setTimeout(() => {
         if (window.RENDERER && window.RENDERER.resize) window.RENDERER.resize();
       }, 0);
@@ -250,12 +459,100 @@
     const maxAllowedStar = curMr >= 1 ? (7 + curMr) : curHr;
 
     const rankLabel = curMr >= 1 ? `HR ${curHr} / MR ${curMr}` : `HR ${curHr}`;
-    sumEl.innerHTML = `<span style="color:#7dd3fc; font-weight:bold; margin-right:12px;">🎖 ${rankLabel}</span>装備中: [${wType ? wType.label : ''}] ${wpn ? wpn.name : 'なし'}`;
+    const devBadge = GAME.devMode
+      ? `<span style="margin-left:10px; padding:2px 8px; background:#7c3aed; color:#fff; border-radius:4px; font-size:0.75rem; font-weight:bold;">🛠️ 製作者モードON</span>`
+      : '';
+    sumEl.innerHTML = `<span style="color:#7dd3fc; font-weight:bold; margin-right:12px;">🎖 ${rankLabel}</span>装備中: [${wType ? wType.label : ''}] ${wpn ? wpn.name : 'なし'}${devBadge}`;
+
+    // 製作者モード用コントロールパネル描画（有効時のみクエストボード上部に表示）
+    const questScreen = document.getElementById('screen-quest');
+    let devPanel = document.getElementById('dev-mode-panel');
+    if (GAME.devMode && questScreen) {
+      if (!devPanel) {
+        devPanel = document.createElement('div');
+        devPanel.id = 'dev-mode-panel';
+        devPanel.style.cssText = 'margin:10px 0 14px; padding:12px 14px; background:rgba(88,28,135,0.28); border:1px solid #a855f7; border-radius:8px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; justify-content:space-between;';
+        listEl.parentNode.insertBefore(devPanel, listEl);
+      }
+      devPanel.innerHTML = `
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong style="color:#e9d5ff; font-size:0.9rem;">🛠️ 製作者デバッグ操作：</strong>
+          <button class="btn small" id="dev-hr-down">HR -1</button>
+          <span style="font-weight:bold; color:#fde047; min-width:86px; text-align:center;">HR ${curHr}${curMr >= 1 ? ` / MR ${curMr}` : ''}</span>
+          <button class="btn small" id="dev-hr-up">HR +1</button>
+          <select id="dev-hr-select" style="background:#12151c; color:#fff; padding:4px 8px; border:1px solid #7e22ce; border-radius:4px;">
+            ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(h => {
+              const label = h >= 8 ? `HR ${h} (MR ${h - 7} / ☆${h})` : `HR ${h} (☆${h})`;
+              return `<option value="${h}" ${curHr === h ? 'selected' : ''}>${label}</option>`;
+            }).join('')}
+          </select>
+          <button class="btn small" id="dev-trigger-promo" style="background:#b91c1c; color:#fff;">🔥 緊急クエ即出現</button>
+          <button class="btn small" id="dev-unlock-all" style="background:${GAME.devUnlockAll ? '#15803d' : '#334155'}; color:#fff;">
+            ${GAME.devUnlockAll ? '🔓 全☆ランク表示中' : '🔒 通常ランク制限'}
+          </button>
+        </div>
+        <button class="btn small danger" id="dev-exit">製作者モード終了</button>
+      `;
+
+      const applyDevHr = (nextHr) => {
+        const clamped = Math.max(1, Math.min(10, nextHr));
+        window.SAVE.data.hr = clamped;
+        window.SAVE.data.mr = clamped >= 8 ? (clamped - 7) : 0;
+        window.SAVE.data.hrPoints = 0;
+        window.SAVE.data.mrPoints = 0;
+        window.SAVE.save();
+        updateRankDisplay();
+        window.SOUND.playSE('ui');
+        renderQuestBoard();
+      };
+
+      devPanel.querySelector('#dev-hr-down').addEventListener('click', () => applyDevHr(curHr - 1));
+      devPanel.querySelector('#dev-hr-up').addEventListener('click', () => applyDevHr(curHr + 1));
+      devPanel.querySelector('#dev-hr-select').addEventListener('change', (e) => applyDevHr(Number(e.target.value)));
+      devPanel.querySelector('#dev-trigger-promo').addEventListener('click', () => {
+        window.SAVE.data.hrPoints = 99999;
+        // すでにクリア済みの同HR昇格クエがあれば再出現できるよう一時解除
+        window.SAVE.data.clearedQuests = (window.SAVE.data.clearedQuests || []).filter(id => {
+          const qObj = DB.quests.find(item => item.id === id);
+          return !(qObj && qObj.isKeyQuest && (qObj.targetHr || (qObj.star || 1) + 1) === curHr + 1);
+        });
+        window.SAVE.save();
+        window.SOUND.playSE('crit');
+        renderQuestBoard();
+      });
+      devPanel.querySelector('#dev-unlock-all').addEventListener('click', () => {
+        GAME.devUnlockAll = !GAME.devUnlockAll;
+        window.SOUND.playSE('ui');
+        renderQuestBoard();
+      });
+      devPanel.querySelector('#dev-exit').addEventListener('click', () => {
+        GAME.devMode = false;
+        GAME.devUnlockAll = false;
+        // 製作者専用防具（devOnly）を装備中だった場合は自動で解除する
+        const eqArmors = window.SAVE.data.equip && window.SAVE.data.equip.armors;
+        if (eqArmors) {
+          let stripped = false;
+          for (const slot of ['head', 'chest', 'arms', 'waist', 'legs', 'charm']) {
+            const equippedObj = DB.armors.find(a => a.id === eqArmors[slot]);
+            if (equippedObj && equippedObj.devOnly) {
+              eqArmors[slot] = '';
+              stripped = true;
+            }
+          }
+          if (stripped) window.SAVE.save();
+        }
+        window.SOUND.playSE('ui');
+        renderQuestBoard();
+      });
+    } else if (devPanel) {
+      devPanel.remove();
+    }
 
     listEl.innerHTML = '';
 
-    // 現在のランクで受注可能なクエストのみ抽出（キークエストはHRポイント達成時かつ未クリア時のみ出現）
+    // 現在のランクで受注可能なクエストのみ抽出（製作者モードの全表示ON時は全クエスト表示）
     const visibleQuests = DB.quests.filter(q => {
+      if (GAME.devMode && GAME.devUnlockAll) return true;
       const star = q.star || 1;
       if (q.isKeyQuest) {
         const targetHr = q.targetHr || (star + 1);
@@ -336,7 +633,7 @@
     }
 
     wListEl.innerHTML = '';
-    const weapons = DB.weapons.filter(w => w.type === equip.weaponType);
+    const weapons = DB.weapons.filter(w => w.type === equip.weaponType && window.SAVE.isWeaponOwned(w));
     for (const w of weapons) {
       const row = document.createElement('div');
       row.className = `item-row ${equip.weaponId === w.id ? 'selected' : ''}`;
@@ -384,10 +681,110 @@
 
     const slotLabels = { head: '頭', chest: '胴', arms: '腕', waist: '腰', legs: '脚', charm: '護石' };
     armorEl.innerHTML = '';
+    // スキル詳細モーダル表示（防具スロット横の青いスキルバッジクリック時のみ呼び出し）
+    const openSkillDetailModal = (skillKey, armorPieceLv) => {
+      const skDef = DB.skills[skillKey];
+      if (!skDef) return;
+
+      // 現在の装備一式（頭〜脚＋護石）での合計スキルレベルを算出
+      let totalLv = 0;
+      for (const s of ['head', 'chest', 'arms', 'waist', 'legs', 'charm']) {
+        const piece = DB.armors.find(a => a.id === equip.armors[s]);
+        if (piece && piece.skills && piece.skills[skillKey]) {
+          totalLv += piece.skills[skillKey];
+        }
+      }
+      const maxLv = skDef.maxLevel || 5;
+      const activeLv = Math.min(totalLv, maxLv);
+
+      // desc（例: "説明文。（Lv1:+5 / Lv2:+10 ...）"）から概要とレベル別効果を自動抽出
+      const rawDesc = skDef.desc || '';
+      const parenMatch = rawDesc.match(/^(.*?)[（(](Lv\s*1[\s\S]*?)[）)]\s*$/);
+      const summaryText = parenMatch ? parenMatch[1].trim() : rawDesc;
+      const levelEffects = {};
+      if (parenMatch) {
+        parenMatch[2].split('/').forEach(part => {
+          const m = part.trim().match(/^Lv\s*(\d+)\s*[:：]\s*(.+)$/i);
+          if (m) levelEffects[Number(m[1])] = m[2].trim();
+        });
+      }
+
+      let modal = document.getElementById('skill-detail-modal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'skill-detail-modal';
+        modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.78); display:flex; align-items:center; justify-content:center; z-index:9998; padding:16px;';
+        modal.addEventListener('click', (ev) => {
+          if (ev.target === modal) {
+            modal.style.display = 'none';
+            window.SOUND.playSE('ui');
+          }
+        });
+        document.body.appendChild(modal);
+      }
+
+      // レベルゲージ（■□表示）と各レベル行HTML生成
+      let levelsHtml = '';
+      for (let lv = 1; lv <= maxLv; lv++) {
+        const isCurrent = lv === activeLv;
+        const isReached = lv <= activeLv;
+        const effText = levelEffects[lv] || (Array.isArray(skDef.levelDescs) ? skDef.levelDescs[lv - 1] : `スキル効果 Lv.${lv}`);
+        levelsHtml += `
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 12px; border-radius:6px; margin-bottom:6px;
+            background:${isCurrent ? 'rgba(234,179,8,0.16)' : isReached ? 'rgba(56,189,248,0.08)' : 'rgba(15,23,42,0.65)'};
+            border:1px solid ${isCurrent ? '#eab308' : isReached ? 'rgba(56,189,248,0.35)' : '#1e293b'};">
+            <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+              <span style="font-weight:bold; font-size:0.88rem; color:${isCurrent ? '#fde047' : isReached ? '#7dd3fc' : '#64748b'};">Lv.${lv}</span>
+              ${isCurrent ? '<span style="font-size:0.7rem; padding:1px 6px; border-radius:3px; background:#ca8a04; color:#fff; font-weight:bold;">発動中</span>' : ''}
+            </div>
+            <div style="font-size:0.86rem; color:${isCurrent ? '#fef08a' : isReached ? '#e2e8f0' : '#94a3b8'}; text-align:right;">
+              ${effText}
+            </div>
+          </div>
+        `;
+      }
+
+      const pipsHtml = Array.from({ length: maxLv }, (_, idx) => {
+        const filled = idx < activeLv;
+        return `<span style="display:inline-block; width:14px; height:8px; border-radius:2px; background:${filled ? '#38bdf8' : '#1e293b'}; border:1px solid ${filled ? '#7dd3fc' : '#334155'};"></span>`;
+      }).join('');
+
+      modal.innerHTML = `
+        <div style="background:#141923; border:1px solid #38bdf8; border-radius:12px; padding:20px 22px; width:100%; max-width:440px; box-shadow:0 16px 40px rgba(0,0,0,0.7);">
+          <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px; border-bottom:1px solid #263144; padding-bottom:12px; margin-bottom:12px;">
+            <div>
+              <div style="font-size:0.74rem; color:#38bdf8; letter-spacing:0.06em; font-weight:bold;">SKILL DETAIL / スキル詳細</div>
+              <div style="font-size:1.2rem; font-weight:bold; color:#f8fafc; margin-top:2px;">${skDef.name}</div>
+              <div style="display:flex; align-items:center; gap:4px; margin-top:6px;">
+                ${pipsHtml}
+                <span style="margin-left:6px; font-size:0.82rem; color:#fde047; font-weight:bold;">現在 Lv.${activeLv} / 最大 Lv.${maxLv}</span>
+                <span style="font-size:0.75rem; color:#94a3b8;">（この部位: +${armorPieceLv}）</span>
+              </div>
+            </div>
+            <button id="skill-detail-close" class="btn small" style="padding:4px 10px;">✕</button>
+          </div>
+          <div style="font-size:0.85rem; color:#cbd5e1; line-height:1.5; margin-bottom:14px; background:rgba(15,23,42,0.6); padding:9px 12px; border-radius:6px; border-left:3px solid #38bdf8;">
+            ${summaryText}
+          </div>
+          <div style="font-size:0.78rem; color:#94a3b8; font-weight:bold; margin-bottom:6px;">レベル別効果一覧</div>
+          <div>${levelsHtml}</div>
+        </div>
+      `;
+
+      modal.querySelector('#skill-detail-close').addEventListener('click', () => {
+        modal.style.display = 'none';
+        window.SOUND.playSE('ui');
+      });
+      modal.style.display = 'flex';
+      window.SOUND.playSE('ui');
+    };
+
     for (const [slotKey, slotName] of Object.entries(slotLabels)) {
       const isCharm = slotKey === 'charm';
-      // 護石プルダウンは現在のページ（10個単位）＋装備中護石を表示
-      let candidates = isCharm ? [...pagedCharms] : DB.armors.filter(a => a.slot === slotKey);
+      // 護石プルダウンは現在のページ（10個単位）＋装備中護石を表示（devOnly防具は製作者モードON時のみ表示）
+      let candidates = isCharm
+        ? [...pagedCharms]
+        : DB.armors.filter(a => a.slot === slotKey && (!a.devOnly || GAME.devMode) && window.SAVE.isArmorOwned(a));
       if (isCharm && equip.armors.charm) {
         const equippedObj = allCharms.find(c => c.id === equip.armors.charm);
         if (equippedObj && !candidates.some(c => c.id === equippedObj.id)) {
@@ -397,16 +794,27 @@
 
       const row = document.createElement('div');
       row.className = isCharm ? 'item-row charm-row' : 'item-row';
+      row.style.gap = '10px';
+
+      // 現在装備中の防具からクリック可能な発動スキルバッジを生成（頭〜脚のみ）
+      const equippedArmor = DB.armors.find(a => a.id === equip.armors[slotKey]);
+      const equippedSkills = equippedArmor ? Object.entries(equippedArmor.skills || {}) : [];
+      const equippedSkillHtml = equippedSkills.length > 0
+        ? equippedSkills
+            .map(([k, lv]) => `<button type="button" class="armor-slot-skill-badge" data-skill-key="${k}" data-skill-lv="${lv}" title="クリックでスキル効果を確認" style="cursor:pointer; display:inline-flex; align-items:center; gap:4px; padding:2px 9px; border-radius:4px; background:rgba(56,189,248,0.16); border:1px solid rgba(56,189,248,0.5); color:#7dd3fc; font-size:0.78rem; font-weight:bold; transition:all 0.15s;">${DB.skills[k] ? DB.skills[k].name : k} Lv.${lv} <span style="font-size:0.68rem; opacity:0.8;">ⓘ</span></button>`)
+            .join(' ')
+        : `<span style="font-size:0.78rem; color:#64748b;">スキルなし</span>`;
+
       const select = document.createElement('select');
       if (isCharm) {
         select.className = 'charm-select';
       } else {
-        select.style.cssText = 'background:#12151c;color:#fff;padding:4px 8px;border:1px solid #3f4b63;border-radius:4px;';
+        select.style.cssText = 'background:#12151c;color:#fff;padding:4px 8px;border:1px solid #3f4b63;border-radius:4px;flex-shrink:0;';
       }
       select.innerHTML = `<option value="">-- 装備なし --</option>` +
         candidates.map(a => {
           const skText = Object.entries(a.skills || {})
-            .map(([k, lv]) => `${DB.skills[k] ? DB.skills[k].name : k}Lv${lv}`)
+            .map(([k, lv]) => `${DB.skills[k] ? DB.skills[k].name : k}Lv.${lv}`)
             .join(' / ');
           const label = isCharm
             ? `${a.name}${skText ? ` (${skText})` : ''}`
@@ -420,9 +828,33 @@
         window.SOUND.playSE('ui');
         renderEquipScreen();
       });
-      row.innerHTML = isCharm
-        ? `<span class="charm-label"><span class="charm-gem"></span>護石 (${allCharms.length}/${CHARM_MAX})</span>`
-        : `<span>${slotName}防具</span>`;
+
+      if (isCharm) {
+        row.innerHTML = `<span class="charm-label"><span class="charm-gem"></span>護石 (${allCharms.length}/${CHARM_MAX})</span>`;
+      } else {
+        row.innerHTML = `
+          <div style="display:flex; align-items:center; gap:12px; flex:1; min-width:0; flex-wrap:wrap;">
+            <span style="min-width:56px; font-weight:bold;">${slotName}防具</span>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">${equippedSkillHtml}</div>
+          </div>
+        `;
+        row.querySelectorAll('.armor-slot-skill-badge').forEach(btn => {
+          btn.addEventListener('mouseenter', () => {
+            btn.style.background = 'rgba(56,189,248,0.32)';
+            btn.style.borderColor = '#38bdf8';
+            btn.style.color = '#ffffff';
+          });
+          btn.addEventListener('mouseleave', () => {
+            btn.style.background = 'rgba(56,189,248,0.16)';
+            btn.style.borderColor = 'rgba(56,189,248,0.5)';
+            btn.style.color = '#7dd3fc';
+          });
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            openSkillDetailModal(btn.dataset.skillKey, Number(btn.dataset.skillLv || 1));
+          });
+        });
+      }
       row.appendChild(select);
       armorEl.appendChild(row);
     }
@@ -710,6 +1142,276 @@
         window.SOUND.playSE('clear');
         renderEquipScreen();
       });
+
+      // --- 📦 モンスター素材BOX一覧 ---
+      let matBox = document.getElementById('equip-material-box');
+      if (!matBox) {
+        matBox = document.createElement('div');
+        matBox.id = 'equip-material-box';
+        matBox.style.cssText = 'margin-top:16px;padding:14px;background:#161b26;border:1px solid #334155;border-radius:8px;';
+        equipScreen.appendChild(matBox);
+      }
+
+      const ownedEntries = Object.entries(window.SAVE.data.materials || {}).filter(([, cnt]) => cnt > 0);
+      const devBtnHtml = GAME.devMode
+        ? `<button id="btn-dev-add-materials" class="btn small" style="background:#7c3aed;color:#fff;">🛠️ 全モンスター素材+10</button>`
+        : '';
+
+      matBox.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+          <div>
+            <strong style="color:#38bdf8;font-size:1rem;">📦 モンスター素材BOX（所持種類: ${ownedEntries.length}種）</strong>
+            <div style="font-size:0.8rem;color:#94a3b8;">クエストクリア報酬で獲得した素材（皮 57% / 鱗 40% / 宝玉 3%）</div>
+          </div>
+          ${devBtnHtml}
+        </div>
+        <div id="material-items-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;">
+          ${ownedEntries.length === 0
+            ? `<div style="color:#64748b;font-size:0.85rem;padding:6px 0;">まだ素材を所持していません。クエストをクリアして素材を集めましょう！</div>`
+            : ownedEntries.map(([matId, cnt]) => {
+                const info = window.SAVE.getMaterialInfo(matId);
+                const isGem = info.rarity === 'rare';
+                const isScale = info.rarity === 'uncommon';
+                const badge = isGem ? '💎' : (isScale ? '💠' : '皮革');
+                const borderCol = isGem ? '#eab308' : (isScale ? '#38bdf8' : '#293245');
+                const textCol = isGem ? '#fde047' : (isScale ? '#7dd3fc' : '#f8fafc');
+                return `
+                  <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#0f131a;border:1px solid ${borderCol};border-radius:6px;">
+                    <span style="font-weight:bold;color:${textCol};font-size:0.88rem;">${isGem ? '💎 ' : ''}${info.name}</span>
+                    <span style="font-weight:bold;color:#e2e8f0;font-size:0.9rem;">× ${cnt}</span>
+                  </div>
+                `;
+              }).join('')
+          }
+        </div>
+      `;
+
+      const devAddBtn = matBox.querySelector('#btn-dev-add-materials');
+      if (devAddBtn) {
+        devAddBtn.addEventListener('click', () => {
+          for (const sp of Object.keys(DB.monsters || {})) {
+            const defs = window.SAVE.getMonsterMaterialDefs(sp);
+            if (!defs) continue;
+            window.SAVE.addMaterial(defs.hide.id, 10);
+            window.SAVE.addMaterial(defs.scale.id, 10);
+            window.SAVE.addMaterial(defs.gem.id, 10);
+          }
+          window.SOUND.playSE('clear');
+          renderEquipScreen();
+        });
+      }
+    }
+  }
+
+  // 鍛冶屋ユウチ専用：加工屋（武器・防具生産）画面描画
+  function renderSmithScreen() {
+    const DB = window.GAME_DB;
+    const listEl = document.getElementById('smith-craft-list');
+    const subFiltersEl = document.getElementById('smith-sub-filters');
+    const summaryEl = document.getElementById('smith-zenny-summary');
+    const tabWpn = document.getElementById('btn-smith-tab-weapon');
+    const tabArm = document.getElementById('btn-smith-tab-armor');
+    if (!listEl || !subFiltersEl) return;
+
+    if (!GAME.smithTab) GAME.smithTab = 'weapon';
+    if (!GAME.smithWpnFilter) GAME.smithWpnFilter = 'all';
+    if (!GAME.smithArmFilter) GAME.smithArmFilter = 'all';
+
+    tabWpn.classList.toggle('active', GAME.smithTab === 'weapon');
+    tabArm.classList.toggle('active', GAME.smithTab === 'armor');
+
+    const curZenny = window.SAVE.data.zenny || 0;
+    if (summaryEl) {
+      summaryEl.innerHTML = `所持ゼニー: <strong style="color:#fde68a;">${curZenny.toLocaleString()} z</strong>`;
+    }
+
+    // サブフィルター描画
+    subFiltersEl.innerHTML = '';
+    if (GAME.smithTab === 'weapon') {
+      const filters = [{ key: 'all', label: '全武器種' }, ...Object.values(DB.weaponTypes).map(wt => ({ key: wt.key, label: wt.label }))];
+      for (const f of filters) {
+        const b = document.createElement('button');
+        b.className = `btn small ${GAME.smithWpnFilter === f.key ? 'active' : ''}`;
+        b.textContent = f.label;
+        b.addEventListener('click', () => {
+          GAME.smithWpnFilter = f.key;
+          window.SOUND.playSE('ui');
+          renderSmithScreen();
+        });
+        subFiltersEl.appendChild(b);
+      }
+    } else {
+      const slotFilters = [
+        { key: 'all', label: '全部位' },
+        { key: 'head', label: '頭防具' },
+        { key: 'chest', label: '胴防具' },
+        { key: 'arms', label: '腕防具' },
+        { key: 'waist', label: '腰防具' },
+        { key: 'legs', label: '脚防具' }
+      ];
+      for (const f of slotFilters) {
+        const b = document.createElement('button');
+        b.className = `btn small ${GAME.smithArmFilter === f.key ? 'active' : ''}`;
+        b.textContent = f.label;
+        b.addEventListener('click', () => {
+          GAME.smithArmFilter = f.key;
+          window.SOUND.playSE('ui');
+          renderSmithScreen();
+        });
+        subFiltersEl.appendChild(b);
+      }
+    }
+
+    // 必要素材バッジHTML生成ヘルパー
+    const buildReqHtml = (craft) => {
+      const costZ = craft.zenny || 0;
+      const enoughZ = curZenny >= costZ;
+      const matEntries = Object.entries(craft.materials || {});
+      const matRows = matEntries.map(([matId, need]) => {
+        const info = window.SAVE.getMaterialInfo(matId);
+        const have = window.SAVE.getMaterialCount(matId);
+        const ok = have >= need;
+        return `
+          <div style="display:flex; justify-content:space-between; font-size:0.8rem; padding:3px 8px; border-radius:4px; background:rgba(15,23,42,0.7); border:1px solid ${ok ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.35)'};">
+            <span style="color:${info.rarity === 'rare' ? '#fde047' : '#e2e8f0'};">${info.rarity === 'rare' ? '💎 ' : ''}${info.name}</span>
+            <span style="font-weight:bold; color:${ok ? '#4ade80' : '#f87171'};">${have} / ${need}</span>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div style="margin-top:8px; padding-top:8px; border-top:1px solid #293245; display:flex; flex-direction:column; gap:4px;">
+          <div style="display:flex; justify-content:space-between; font-size:0.82rem;">
+            <span style="color:#94a3b8;">生産費用</span>
+            <span style="font-weight:bold; color:${enoughZ ? '#fde68a' : '#f87171'};">${costZ.toLocaleString()} z</span>
+          </div>
+          ${matRows}
+        </div>
+      `;
+    };
+
+    listEl.innerHTML = '';
+
+    if (GAME.smithTab === 'weapon') {
+      const craftables = DB.weapons.filter(w => w.craft && (GAME.smithWpnFilter === 'all' || w.type === GAME.smithWpnFilter));
+      if (craftables.length === 0) {
+        listEl.innerHTML = `<div style="color:#94a3b8; padding:16px;">現在このカテゴリの生産可能武器はありません。新しい武器レシピを追加するとここに表示されます！</div>`;
+        return;
+      }
+
+      for (const w of craftables) {
+        const owned = window.SAVE.isWeaponOwned(w);
+        const canCraft = !owned && curZenny >= (w.craft.zenny || 0) && window.SAVE.hasMaterials(w.craft.materials);
+        const wType = DB.weaponTypes[w.type];
+        const elemInfo = DB.elements[w.element] || DB.elements.none;
+
+        const card = document.createElement('div');
+        card.className = 'quest-card';
+        card.style.borderColor = owned ? '#22c55e' : (canCraft ? '#f59e0b' : '#334155');
+        card.innerHTML = `
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <span class="quest-vol">${wType ? wType.label : w.type}</span>
+              ${owned ? `<span style="font-size:0.76rem; font-weight:bold; color:#4ade80;">✅ 生産済み</span>` : ''}
+            </div>
+            <div class="quest-title" style="margin-top:4px;">${w.name}</div>
+            <div style="font-size:0.84rem; color:#cbd5e1; margin:4px 0;">
+              攻撃力 <strong>${w.attack}</strong> ／ <span style="color:${elemInfo.color}; font-weight:bold;">${elemInfo.label}${w.elementValue ? ' ' + w.elementValue : ''}</span> ／ 会心 ${w.affinity || 0}%
+            </div>
+            ${w.desc ? `<div style="font-size:0.78rem; color:#94a3b8;">${w.desc}</div>` : ''}
+            ${buildReqHtml(w.craft)}
+          </div>
+          <div style="margin-top:10px; display:flex; gap:6px;">
+            ${owned
+              ? `<button class="btn small" data-act="equip-now" style="flex:1; border-color:#38bdf8; color:#7dd3fc;">⚔️ この武器を装備する</button>`
+              : `<button class="btn primary" data-act="craft" style="flex:1;" ${canCraft ? '' : 'disabled'}>${canCraft ? '🔨 生産する' : '素材・ゼニー不足'}</button>`
+            }
+          </div>
+        `;
+
+        const craftBtn = card.querySelector('[data-act="craft"]');
+        if (craftBtn) {
+          craftBtn.addEventListener('click', () => {
+            if (window.SAVE.craftWeapon(w)) {
+              updateZennyDisplay();
+              window.SOUND.playSE('clear');
+              renderSmithScreen();
+            }
+          });
+        }
+        const eqBtn = card.querySelector('[data-act="equip-now"]');
+        if (eqBtn) {
+          eqBtn.addEventListener('click', () => {
+            window.SAVE.data.equip.weaponType = w.type;
+            window.SAVE.data.equip.weaponId = w.id;
+            window.SAVE.save();
+            window.NET.syncLocalProfile();
+            window.SOUND.playSE('ui');
+            renderSmithScreen();
+          });
+        }
+        listEl.appendChild(card);
+      }
+    } else {
+      const slotNames = { head: '頭防具', chest: '胴防具', arms: '腕防具', waist: '腰防具', legs: '脚防具' };
+      const craftables = DB.armors.filter(a => a.craft && a.slot !== 'charm' && (!a.devOnly || GAME.devMode) && (GAME.smithArmFilter === 'all' || a.slot === GAME.smithArmFilter));
+      if (craftables.length === 0) {
+        listEl.innerHTML = `<div style="color:#94a3b8; padding:16px;">現在この部位の生産可能防具はありません。新しい防具レシピを追加するとここに表示されます！</div>`;
+        return;
+      }
+
+      for (const a of craftables) {
+        const owned = window.SAVE.isArmorOwned(a);
+        const canCraft = !owned && curZenny >= (a.craft.zenny || 0) && window.SAVE.hasMaterials(a.craft.materials);
+        const skText = Object.entries(a.skills || {})
+          .map(([k, lv]) => `${DB.skills[k] ? DB.skills[k].name : k} Lv.${lv}`)
+          .join(' / ') || 'スキルなし';
+
+        const card = document.createElement('div');
+        card.className = 'quest-card';
+        card.style.borderColor = owned ? '#22c55e' : (canCraft ? '#f59e0b' : '#334155');
+        card.innerHTML = `
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <span class="quest-vol">${slotNames[a.slot] || a.slot}</span>
+              ${owned ? `<span style="font-size:0.76rem; font-weight:bold; color:#4ade80;">✅ 生産済み</span>` : ''}
+            </div>
+            <div class="quest-title" style="margin-top:4px;">${a.name}</div>
+            <div style="font-size:0.84rem; color:#cbd5e1; margin:4px 0;">
+              防御力 <strong>+${a.defense}</strong> ／ <span style="color:#7dd3fc; font-weight:bold;">${skText}</span>
+            </div>
+            ${buildReqHtml(a.craft)}
+          </div>
+          <div style="margin-top:10px; display:flex; gap:6px;">
+            ${owned
+              ? `<button class="btn small" data-act="equip-now" style="flex:1; border-color:#38bdf8; color:#7dd3fc;">🛡️ この防具を装備する</button>`
+              : `<button class="btn primary" data-act="craft" style="flex:1;" ${canCraft ? '' : 'disabled'}>${canCraft ? '🔨 生産する' : '素材・ゼニー不足'}</button>`
+            }
+          </div>
+        `;
+
+        const craftBtn = card.querySelector('[data-act="craft"]');
+        if (craftBtn) {
+          craftBtn.addEventListener('click', () => {
+            if (window.SAVE.craftArmor(a)) {
+              updateZennyDisplay();
+              window.SOUND.playSE('clear');
+              renderSmithScreen();
+            }
+          });
+        }
+        const eqBtn = card.querySelector('[data-act="equip-now"]');
+        if (eqBtn) {
+          eqBtn.addEventListener('click', () => {
+            window.SAVE.data.equip.armors[a.slot] = a.id;
+            window.SAVE.save();
+            window.NET.syncLocalProfile();
+            window.SOUND.playSE('ui');
+            renderSmithScreen();
+          });
+        }
+        listEl.appendChild(card);
+      }
     }
   }
 
@@ -903,6 +1605,7 @@
 
   // クエスト開始（ソロ・マルチ共通）
   function startQuest(quest, partyPeers = null) {
+    if (window.SOUND && window.SOUND.stopBGM) window.SOUND.stopBGM();
     GAME.activeQuest = quest;
     GAME.state = 'battle';
     GAME.questTimerFrames = (quest.timeLimitSec || 600) * 60;
@@ -1212,7 +1915,19 @@
       }
     }
 
-    GAME.resultBanner = { isClear, message, earnedZenny, rankNote, timer: 220 };
+    let droppedMaterials = [];
+    if (isClear && GAME.activeQuest && window.SAVE && typeof window.SAVE.rollQuestMaterials === 'function') {
+      droppedMaterials = window.SAVE.rollQuestMaterials(GAME.activeQuest);
+    }
+
+    GAME.resultBanner = {
+      isClear,
+      message,
+      earnedZenny,
+      rankNote,
+      droppedMaterials,
+      timer: droppedMaterials.length > 0 ? 280 : 220
+    };
 
     // ホストがクエスト終了した瞬間、最終のモンスターHP(0)とクリア結果を全ゲストへ即送信！
     if (window.NET.mode === 'host') {
@@ -1409,29 +2124,46 @@
     ctx.textAlign = 'left';
 
     if (GAME.resultBanner) {
-      ctx.fillStyle = 'rgba(0,0,0,0.72)';
-      ctx.fillRect(0, 185, 1100, 175);
+      const drops = GAME.resultBanner.droppedMaterials || [];
+      const hasDrops = GAME.resultBanner.isClear && drops.length > 0;
+      const boxTop = hasDrops ? 150 : 185;
+      const boxHeight = hasDrops ? 235 : 175;
+
+      ctx.fillStyle = 'rgba(0,0,0,0.78)';
+      ctx.fillRect(0, boxTop, 1100, boxHeight);
       ctx.fillStyle = GAME.resultBanner.isClear ? '#facc15' : '#ef4444';
       ctx.font = 'bold 42px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(GAME.resultBanner.message, 550, 255);
+      ctx.fillText(GAME.resultBanner.message, 550, boxTop + 62);
 
+      let curY = boxTop + 95;
       if (GAME.resultBanner.isClear && GAME.resultBanner.earnedZenny > 0) {
         const penaltyNote = GAME.cartsUsed > 0 ? `（力尽き ${GAME.cartsUsed}回 減額）` : '';
         ctx.fillStyle = '#fde68a';
         ctx.font = 'bold 19px sans-serif';
-        ctx.fillText(`💰 報酬金獲得: +${GAME.resultBanner.earnedZenny.toLocaleString()} z ${penaltyNote}`, 550, 288);
+        ctx.fillText(`💰 報酬金獲得: +${GAME.resultBanner.earnedZenny.toLocaleString()} z ${penaltyNote}`, 550, curY);
+        curY += 28;
       }
 
       if (GAME.resultBanner.isClear && GAME.resultBanner.rankNote) {
         ctx.fillStyle = '#7dd3fc';
         ctx.font = 'bold 18px sans-serif';
-        ctx.fillText(GAME.resultBanner.rankNote, 550, 316);
+        ctx.fillText(GAME.resultBanner.rankNote, 550, curY);
+        curY += 28;
+      }
+
+      if (hasDrops) {
+        const hasGem = drops.some(d => d.rarity === 'rare');
+        const dropText = drops.map(d => `${d.rarity === 'rare' ? '💎' : '📦'}${d.name}×${d.count}`).join(' ');
+        ctx.fillStyle = hasGem ? '#fde047' : '#a7f3d0';
+        ctx.font = 'bold 17px sans-serif';
+        ctx.fillText(`獲得素材: ${dropText}`, 550, curY);
+        curY += 28;
       }
 
       ctx.fillStyle = '#cbd5e1';
       ctx.font = '14px sans-serif';
-      ctx.fillText('まもなく戻ります...', 550, 344);
+      ctx.fillText('まもなく戻ります...', 550, boxTop + boxHeight - 16);
       ctx.textAlign = 'left';
 
       GAME.resultBanner.timer--;
@@ -1441,12 +2173,12 @@
         if (window.RENDERER.cleanupUnusedMeshes) {
           window.RENDERER.cleanupUnusedMeshes(new Set());
         }
-        // マルチ接続中なら全員の準備OKをリセットしてロビーへ戻る
+        // マルチ接続中なら全員の準備OKをリセットしてロビーへ戻る、ソロなら狩猟の里へ帰還！
         if (window.NET.mode !== 'solo') {
           if (window.NET.mode === 'host') window.NET.postQuest(window.NET.postedQuestId);
           switchScreen('multi');
         } else {
-          switchScreen('quest');
+          enterVillage();
         }
       }
     }
@@ -1455,6 +2187,13 @@
   let lastStepTime = performance.now();
 
   function stepGame() {
+    if (GAME.state === 'village' && GAME.currentScreen === 'village') {
+      updateVillage();
+      if (!document.hidden) {
+        drawVillage();
+      }
+      return;
+    }
     if (GAME.state === 'battle' || GAME.state === 'result') {
       updateBattle();
       if (!document.hidden) {
@@ -1593,7 +2332,16 @@
       }  
     };
 
-    document.getElementById('btn-nav-quest').addEventListener('click', () => { window.SOUND.playSE('ui'); switchScreen('quest'); });
+    const btnNavVillage = document.getElementById('btn-nav-village');
+    if (btnNavVillage) btnNavVillage.addEventListener('click', () => { window.SOUND.playSE('ui'); enterVillage(); });
+    const btnQuestBackVillage = document.getElementById('btn-quest-back-village');
+    if (btnQuestBackVillage) btnQuestBackVillage.addEventListener('click', () => { window.SOUND.playSE('ui'); enterVillage(); });
+    const btnSmithBackVillage = document.getElementById('btn-smith-back-village');
+    if (btnSmithBackVillage) btnSmithBackVillage.addEventListener('click', () => { window.SOUND.playSE('ui'); enterVillage(); });
+    const btnSmithTabWpn = document.getElementById('btn-smith-tab-weapon');
+    if (btnSmithTabWpn) btnSmithTabWpn.addEventListener('click', () => { GAME.smithTab = 'weapon'; window.SOUND.playSE('ui'); renderSmithScreen(); });
+    const btnSmithTabArm = document.getElementById('btn-smith-tab-armor');
+    if (btnSmithTabArm) btnSmithTabArm.addEventListener('click', () => { GAME.smithTab = 'armor'; window.SOUND.playSE('ui'); renderSmithScreen(); });
     document.getElementById('btn-nav-equip').addEventListener('click', () => { window.SOUND.playSE('ui'); switchScreen('equip'); });
     document.getElementById('btn-nav-multi').addEventListener('click', () => { window.SOUND.playSE('ui'); switchScreen('multi'); });
 
@@ -1666,7 +2414,11 @@
       if (window.RENDERER.cleanupUnusedMeshes) {
         window.RENDERER.cleanupUnusedMeshes(new Set());
       }
-      switchScreen(window.NET.mode !== 'solo' ? 'multi' : 'quest');
+      if (window.NET.mode !== 'solo') {
+        switchScreen('multi');
+      } else {
+        enterVillage();
+      }
     });
 
     const btnCloseWeakness = document.getElementById('btn-close-weakness');
@@ -1674,7 +2426,96 @@
       btnCloseWeakness.addEventListener('click', () => toggleWeaknessModal(false));
     }
 
+    // 製作者モード用パスワードモーダル生成・表示
+    function openDevPasswordModal() {
+      let devModal = document.getElementById('dev-password-modal');
+      if (!devModal) {
+        devModal = document.createElement('div');
+        devModal.id = 'dev-password-modal';
+        devModal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.78); display:flex; align-items:center; justify-content:center; z-index:9999;';
+        devModal.innerHTML = `
+          <div style="background:#161b26; border:1px solid #a855f7; border-radius:10px; padding:20px 24px; width:340px; box-shadow:0 12px 32px rgba(0,0,0,0.6);">
+            <div style="font-weight:bold; font-size:1.05rem; color:#e9d5ff; margin-bottom:6px;">🔐 製作者モード認証</div>
+            <div style="font-size:0.8rem; color:#94a3b8; margin-bottom:12px;">パスワードを入力してください</div>
+            <input id="dev-password-input" type="password" placeholder="Password..." style="width:100%; box-sizing:border-box; padding:8px 10px; background:#0f131a; color:#fff; border:1px solid #4c1d95; border-radius:6px; font-size:0.95rem; margin-bottom:8px;" />
+            <div id="dev-password-error" style="font-size:0.78rem; color:#f87171; min-height:18px; margin-bottom:10px;"></div>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+              <button id="dev-password-cancel" class="btn small">キャンセル</button>
+              <button id="dev-password-submit" class="btn small primary">認証</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(devModal);
+
+        const inputEl = devModal.querySelector('#dev-password-input');
+        const errEl = devModal.querySelector('#dev-password-error');
+        const closeModal = () => {
+          devModal.style.display = 'none';
+          inputEl.value = '';
+          errEl.textContent = '';
+        };
+        const submitPassword = () => {
+          if (inputEl.value.trim() === 'monhan.steal') {
+            GAME.devMode = true;
+            closeModal();
+            window.SOUND.playSE('clear');
+            renderQuestBoard();
+          } else {
+            errEl.textContent = 'パスワードが違います。';
+            window.SOUND.playSE('hurt');
+            inputEl.select();
+          }
+        };
+
+        devModal.querySelector('#dev-password-cancel').addEventListener('click', closeModal);
+        devModal.querySelector('#dev-password-submit').addEventListener('click', submitPassword);
+        inputEl.addEventListener('keydown', (ev) => {
+          ev.stopPropagation();
+          if (ev.key === 'Enter') submitPassword();
+          if (ev.key === 'Escape') closeModal();
+        });
+      }
+
+      devModal.style.display = 'flex';
+      const inputEl = devModal.querySelector('#dev-password-input');
+      inputEl.value = '';
+      devModal.querySelector('#dev-password-error').textContent = '';
+      setTimeout(() => inputEl.focus(), 10);
+    }
+
     window.addEventListener('keydown', (e) => {
+      GAME.keys[e.code] = true;
+
+      // クエストボード画面で Shift + H + A 同時押し → 製作者パスワード画面
+      const devModal = document.getElementById('dev-password-modal');
+      if (devModal && devModal.style.display === 'flex') {
+        return;
+      }
+      if (
+        GAME.state === 'menu' &&
+        GAME.currentScreen === 'quest' &&
+        e.shiftKey &&
+        GAME.keys['KeyH'] &&
+        GAME.keys['KeyA']
+      ) {
+        e.preventDefault();
+        GAME.keys['KeyH'] = false;
+        GAME.keys['KeyA'] = false;
+        window.SOUND.playSE('ui');
+        openDevPasswordModal();
+        return;
+      }
+
+      const skillModal = document.getElementById('skill-detail-modal');
+      if (skillModal && skillModal.style.display === 'flex') {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          skillModal.style.display = 'none';
+          window.SOUND.playSE('ui');
+        }
+        return;
+      }
+
       if (e.code === 'F2') {
         e.preventDefault();
         toggleWeaknessModal();
@@ -1690,7 +2531,27 @@
         return;
       }
 
-      GAME.keys[e.code] = true;
+      // 受付嬢アヤナのクエストボード・鍛冶屋ユウチの加工屋表示中に [Escape] で狩猟の里へ戻る
+      if ((GAME.currentScreen === 'quest' || GAME.currentScreen === 'smith') && e.code === 'Escape') {
+        e.preventDefault();
+        window.SOUND.playSE('ui');
+        enterVillage();
+        return;
+      }
+
+      // 里にいるときに [F] または [Enter] で近くの受付嬢・鍛冶屋と会話！
+      if (GAME.state === 'village' && GAME.currentScreen === 'village') {
+        if (window.SOUND && window.SOUND.playBGM) window.SOUND.playBGM('village');
+        if (e.code === 'KeyF' || e.code === 'Enter') {
+          const npc = getNearbyVillageNPC();
+          if (npc) {
+            e.preventDefault();
+            interactVillageNPC(npc);
+          }
+        }
+        return;
+      }
+
       if (GAME.state !== 'battle') return;
 
       const p = getLocalPlayer();
@@ -1722,7 +2583,7 @@
       GAME.keys[e.code] = false;
     });
 
-    switchScreen('quest');
+    enterVillage();
     requestAnimationFrame(mainLoop);
   });
 })();

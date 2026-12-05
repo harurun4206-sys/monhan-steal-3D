@@ -18,20 +18,23 @@
           <span class="zenny-unit">z</span>
         </div>
       </div>
-      <div class="top-controls">
-        <button id="btn-open-guide" class="btn small" style="border-color:#38bdf8; color:#7dd3fc;">📖 操作確認 (F4)</button>
-        <button id="btn-sound" class="btn small">🔊 SOUND: ON</button>
-        <button id="btn-nav-quest" class="btn small active">クエスト</button>
-        <button id="btn-nav-equip" class="btn small">装備変更</button>
-        <button id="btn-nav-multi" class="btn small">マルチロビー</button>
+      <div class="top-controls" style="flex-wrap:nowrap; gap:6px;">
+        <button id="btn-open-guide" class="btn small" style="border-color:#38bdf8; color:#7dd3fc; white-space:nowrap;">📖 操作確認 (F4)</button>
+        <button id="btn-sound" class="btn small" style="white-space:nowrap;">🔊 SOUND: ON</button>
+        <button id="btn-nav-village" class="btn small active" style="white-space:nowrap;">🏯 狩猟の里</button>
+        <button id="btn-nav-equip" class="btn small" style="white-space:nowrap;">装備変更</button>
+        <button id="btn-nav-multi" class="btn small" style="white-space:nowrap;">マルチロビー</button>
       </div>
     </header>
 
     <main id="screen-container">
-      <!-- 1. クエスト選択画面 -->
-      <section id="screen-quest" class="screen active">
-        <div class="panel-header">
-          <h2>クエストボード</h2>
+      <!-- 1. クエスト選択画面（受付嬢アヤナから開く窓口） -->
+      <section id="screen-quest" class="screen">
+        <div class="panel-header" style="gap:12px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <h2>👘 受付嬢アヤナ — クエストボード</h2>
+            <button id="btn-quest-back-village" class="btn small" style="border-color:#f59e0b; color:#fde68a;">🏯 里へ戻る (ESC)</button>
+          </div>
           <div id="current-equip-summary" class="summary-text"></div>
         </div>
         <div id="quest-list" class="card-grid"></div>
@@ -56,6 +59,27 @@
             <div id="active-skills-box" class="skills-panel"></div>
           </div>
         </div>
+      </section>
+
+      <!-- 2.5 鍛冶屋ユウチ専用：加工屋（武器・防具生産）画面 -->
+      <section id="screen-smith" class="screen">
+        <div class="panel-header" style="gap:12px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:12px;">
+            <h2>🔨 鍛冶屋ユウチ — 加工屋（武器・防具生産）</h2>
+            <button id="btn-smith-back-village" class="btn small" style="border-color:#f59e0b; color:#fde68a;">🏯 里へ戻る (ESC)</button>
+          </div>
+          <div id="smith-zenny-summary" class="summary-text"></div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; padding:10px 14px; background:#161b26; border:1px solid #334155; border-radius:8px;">
+          <div style="display:flex; gap:8px;">
+            <button id="btn-smith-tab-weapon" class="btn small active">⚔️ 武器の生産</button>
+            <button id="btn-smith-tab-armor" class="btn small">🛡️ 防具の生産</button>
+          </div>
+          <div id="smith-sub-filters" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+        </div>
+
+        <div id="smith-craft-list" class="card-grid"></div>
       </section>
 
       <!-- 3. マルチプレイロビー画面 -->
@@ -200,6 +224,7 @@
   <!-- 武器種・武器データ -->
   <script src="js/weapons/weapon_types.js"></script>
   <script src="js/weapons/weapon_list.js"></script>
+  <script src="js/weapons/armor_list.js"></script>
   <script src="js/weapons/skill_list.js"></script>
   <script src="js/weapons/weapon_guide.js"></script>
   <!-- モンスターデータ（☆1〜☆10） -->

@@ -41,8 +41,11 @@
       volcano:  { sky: 0x331412, fog: 0x331412, ground: 0x382422, grid: 0x7c2d12, wall: 0x291512, hemiSky: 0xfed7aa, hemiGround: 0x291512, dirColor: 0xfb923c, dirInt: 1.2 },
       tundra:   { sky: 0x1e334d, fog: 0x1e334d, ground: 0xcbd5e1, grid: 0x94a3b8, wall: 0x334155, hemiSky: 0xe0f2fe, hemiGround: 0x475569, dirColor: 0xf8fafc, dirInt: 1.25 },
       ruins:    { sky: 0x231e38, fog: 0x231e38, ground: 0x302d42, grid: 0x585275, wall: 0x1e1b4b, hemiSky: 0xe9d5ff, hemiGround: 0x1e1b4b, dirColor: 0xf3e8ff, dirInt: 1.1 },
-      desert:   { sky: 0x5c3a18, fog: 0x784b20, ground: 0xd9a760, grid: 0xb47b38, wall: 0x854d27, hemiSky: 0xfef3c7, hemiGround: 0x78350f, dirColor: 0xfde68a, dirInt: 1.45 }
+      desert:   { sky: 0x5c3a18, fog: 0x784b20, ground: 0xd9a760, grid: 0xb47b38, wall: 0x854d27, hemiSky: 0xfef3c7, hemiGround: 0x78350f, dirColor: 0xfde68a, dirInt: 1.45 },
+      village:  { sky: 0x3b2a4a, fog: 0x4c355c, ground: 0x4b5563, grid: 0x64748b, wall: 0x292524, hemiSky: 0xfce7f3, hemiGround: 0x3f2e3e, dirColor: 0xfef3c7, dirInt: 1.35 }
     },
+    villagePropsGroup: null,
+    villageForgeGlow: null,
     activeTheme: ''
   };
 
@@ -511,6 +514,113 @@
 
     scene.add(ruinsGroup);
 
+    // 13. 狩猟の里（villageテーマ）3D拠点プロップ群
+    const villageGroup = RENDERER.villagePropsGroup = new THREE.Group();
+    villageGroup.visible = false;
+
+    const woodDarkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.85 });
+    const woodWarmMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
+    const plasterMat  = new THREE.MeshStandardMaterial({ color: 0xf5f5f4, roughness: 0.9 });
+    const roofTileMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
+    const crimsonMat  = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.65 });
+    const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.5, roughness: 0.35 });
+    const sakuraMat   = new THREE.MeshStandardMaterial({ color: 0xf9a8d4, roughness: 0.75 });
+    const lanternMat  = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.4 });
+
+    // 奥の象徴的な和風大社（集会所）
+    const shrineBase = new THREE.Mesh(new THREE.BoxGeometry(16, 5.5, 4.5), plasterMat);
+    shrineBase.position.set(34, 2.75, -12.2);
+    shrineBase.castShadow = true;
+    villageGroup.add(shrineBase);
+
+    const shrineRoof = new THREE.Mesh(new THREE.ConeGeometry(12.5, 4.5, 4), roofTileMat);
+    shrineRoof.rotation.y = Math.PI / 4;
+    shrineRoof.position.set(34, 7.6, -12.2);
+    shrineRoof.castShadow = true;
+    villageGroup.add(shrineRoof);
+
+    // 赤い鳥居・門柱
+    for (const px of [28.5, 39.5]) {
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 5.2, 10), crimsonMat);
+      pillar.position.set(px, 2.6, -9.5);
+      pillar.castShadow = true;
+      villageGroup.add(pillar);
+    }
+    const kasagi = new THREE.Mesh(new THREE.BoxGeometry(13.5, 0.55, 0.85), crimsonMat);
+    kasagi.position.set(34, 5.2, -9.5);
+    villageGroup.add(kasagi);
+
+    // 【施設1】左エリア：受付嬢の茶屋カウンター＆和傘・緋毛氈ベンチ（X=14付近）
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.65, 1.8), crimsonMat);
+    bench.position.set(14, 0.32, -6.5);
+    bench.castShadow = true;
+    villageGroup.add(bench);
+
+    const umbrellaPole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 4.8, 8), woodDarkMat);
+    umbrellaPole.position.set(12.2, 2.4, -7.2);
+    villageGroup.add(umbrellaPole);
+
+    const umbrellaTop = new THREE.Mesh(new THREE.ConeGeometry(2.8, 1.1, 14), crimsonMat);
+    umbrellaTop.position.set(12.2, 4.7, -7.2);
+    villageGroup.add(umbrellaTop);
+
+    // 【施設2】中央右エリア：鍛冶屋（加工屋）の工房・溶鉱炉・煙突・金床（X=26付近）
+    const forgeHouse = new THREE.Mesh(new THREE.BoxGeometry(7.2, 4.4, 3.6), woodWarmMat);
+    forgeHouse.position.set(26, 2.2, -9.8);
+    forgeHouse.castShadow = true;
+    villageGroup.add(forgeHouse);
+
+    const forgeRoof = new THREE.Mesh(new THREE.ConeGeometry(6.0, 2.6, 4), roofTileMat);
+    forgeRoof.rotation.y = Math.PI / 4;
+    forgeRoof.position.set(26, 5.6, -9.8);
+    villageGroup.add(forgeRoof);
+
+    // 煙突
+    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 4.2, 8), roofTileMat);
+    chimney.position.set(28.2, 6.8, -9.8);
+    villageGroup.add(chimney);
+
+    // 燃える炉＆金床
+    const furnaceFire = RENDERER.villageForgeGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(1.8, 1.3, 1.2),
+      new THREE.MeshStandardMaterial({ color: 0xff5500, emissive: 0xea580c, emissiveIntensity: 1.8 })
+    );
+    furnaceFire.position.set(24.5, 0.85, -7.8);
+    villageGroup.add(furnaceFire);
+
+    const anvil = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.75, 0.7), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8, roughness: 0.3 }));
+    anvil.position.set(26.8, 0.38, -6.5);
+    anvil.castShadow = true;
+    villageGroup.add(anvil);
+
+    // 【施設3】右エリア：マイハウス前アイテムBOX（X=44付近）
+    const chestBody = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.2, 1.3), woodWarmMat);
+    chestBody.position.set(44, 0.6, -6.8);
+    chestBody.castShadow = true;
+    villageGroup.add(chestBody);
+
+    const chestBand = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.25, 1.36), goldTrimMat);
+    chestBand.position.set(44, 0.85, -6.8);
+    villageGroup.add(chestBand);
+
+    // 桜の大木＆提灯飾り
+    for (const sx of [6, 20, 49]) {
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 5.5, 8), woodDarkMat);
+      tr.position.set(sx, 2.75, -10.8);
+      villageGroup.add(tr);
+
+      const bl1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 1), sakuraMat);
+      bl1.scale.set(1.3, 0.75, 1.1);
+      bl1.position.set(sx, 5.8, -10.4);
+      villageGroup.add(bl1);
+
+      const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.65, 10), lanternMat);
+      lantern.position.set(sx + 1.5, 3.2, -9.2);
+      villageGroup.add(lantern);
+    }
+
+    scene.add(villageGroup);
+
     window.addEventListener('resize', RENDERER.resize);
     RENDERER.resize();
   };
@@ -606,6 +716,36 @@
       }
       if (RENDERER.ruinsPropsGroup) {
         RENDERER.ruinsPropsGroup.visible = (themeKey === 'ruins');
+      }
+      if (RENDERER.villagePropsGroup) {
+        RENDERER.villagePropsGroup.visible = (themeKey === 'village');
+      }
+    }
+
+    // 狩猟の里：舞い散る桜の花びら＆鍛冶屋の煙突から立ち昇る煙
+    if (RENDERER.activeTheme === 'village') {
+      if (RENDERER.villageForgeGlow && RENDERER.villageForgeGlow.material) {
+        RENDERER.villageForgeGlow.material.emissiveIntensity = 1.4 + Math.sin(Date.now() * 0.008) * 0.5;
+      }
+      if (window.COMBAT && Math.random() < 0.35) {
+        window.COMBAT.addParticles(
+          100 + Math.random() * 1100,
+          200 + Math.random() * 120,
+          '#f9a8d4',
+          1,
+          0.9,
+          (Math.random() - 0.5) * 360
+        );
+      }
+      if (window.COMBAT && Math.random() < 0.28) {
+        window.COMBAT.addParticles(
+          625,
+          270,
+          '#94a3b8',
+          1,
+          1.4,
+          -215
+        );
       }
     }
 
@@ -858,6 +998,112 @@
       RENDERER.ctx.font = 'bold 13px sans-serif';
       RENDERER.ctx.textAlign = 'center';
       RENDERER.ctx.fillText(m.name, scr.x, scr.y);
+      RENDERER.ctx.textAlign = 'left';
+    }
+  };
+
+  // 里のNPC・施設オブジェクト描画
+  RENDERER.drawVillageNPC = function (npc, isNearby) {
+    if (!RENDERER.scene) return;
+    const key = 'village_npc_' + npc.id;
+    let group = RENDERER.entityMeshes.get(key);
+
+    if (!group) {
+      group = new THREE.Group();
+
+      if (npc.kind === 'human') {
+        // 着物・作業着の胴体
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.45, 0.62, 1.65, 12),
+          new THREE.MeshStandardMaterial({ color: npc.robeColor || 0xdc2626, roughness: 0.6 })
+        );
+        body.position.y = 0.85;
+        body.castShadow = true;
+        group.add(body);
+
+        // 帯・エプロン装飾
+        const sash = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.52, 0.54, 0.38, 12),
+          new THREE.MeshStandardMaterial({ color: npc.sashColor || 0xfbbf24, roughness: 0.4 })
+        );
+        sash.position.y = 1.05;
+        group.add(sash);
+
+        // 頭部
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.42, 14, 14),
+          new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.4 })
+        );
+        head.position.y = 2.02;
+        head.castShadow = true;
+        group.add(head);
+
+        // 髪型・ハチマキ
+        const hair = new THREE.Mesh(
+          new THREE.SphereGeometry(0.45, 14, 14),
+          new THREE.MeshStandardMaterial({ color: npc.hairColor || 0x1e293b, roughness: 0.7 })
+        );
+        hair.position.set(0, 2.12, -0.06);
+        group.add(hair);
+      } else {
+        // 掲示板などのオブジェクト
+        const postL = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.4, 0.25), new THREE.MeshStandardMaterial({ color: 0x78350f }));
+        postL.position.set(-0.9, 1.2, 0);
+        const postR = postL.clone();
+        postR.position.x = 0.9;
+        const board = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.3, 0.18), new THREE.MeshStandardMaterial({ color: 0x92400e }));
+        board.position.set(0, 1.75, 0);
+        group.add(postL, postR, board);
+      }
+
+      // 足元ガイドリング
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.85, 1.05, 24),
+        new THREE.MeshBasicMaterial({ color: isNearby ? 0xfacc15 : 0x38bdf8, side: THREE.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.04;
+      ring.name = 'npcRing';
+      group.add(ring);
+
+      RENDERER.scene.add(group);
+      RENDERER.entityMeshes.set(key, group);
+    }
+
+    const pos = RENDERER.toWorldPos(npc.x, npc.y, npc.z || 0);
+    group.position.copy(pos);
+    group.rotation.y = npc.facing === -1 ? Math.PI : 0;
+
+    const ringMesh = group.getObjectByName('npcRing');
+    if (ringMesh) {
+      ringMesh.material.color.setHex(isNearby ? 0xfacc15 : 0x38bdf8);
+      const s = isNearby ? 1.15 + Math.sin(Date.now() * 0.01) * 0.08 : 1.0;
+      ringMesh.scale.set(s, s, 1);
+    }
+
+    // 頭上の役割ラベル＆会話吹き出し
+    if (RENDERER.ctx) {
+      const scr = RENDERER.worldToScreen(npc.x, npc.y - 115, npc.z || 0);
+      RENDERER.ctx.textAlign = 'center';
+      RENDERER.ctx.font = 'bold 13px sans-serif';
+      RENDERER.ctx.strokeStyle = '#000';
+      RENDERER.ctx.lineWidth = 3;
+      RENDERER.ctx.strokeText(npc.title, scr.x, scr.y);
+      RENDERER.ctx.fillStyle = isNearby ? '#fde047' : '#e2e8f0';
+      RENDERER.ctx.fillText(npc.title, scr.x, scr.y);
+
+      if (isNearby) {
+        const promptText = `[F] ${npc.prompt}`;
+        RENDERER.ctx.font = 'bold 14px sans-serif';
+        const tw = RENDERER.ctx.measureText(promptText).width + 20;
+        RENDERER.ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        RENDERER.ctx.fillRect(scr.x - tw / 2, scr.y - 34, tw, 24);
+        RENDERER.ctx.strokeStyle = '#facc15';
+        RENDERER.ctx.lineWidth = 1.5;
+        RENDERER.ctx.strokeRect(scr.x - tw / 2, scr.y - 34, tw, 24);
+        RENDERER.ctx.fillStyle = '#fef08a';
+        RENDERER.ctx.fillText(promptText, scr.x, scr.y - 17);
+      }
       RENDERER.ctx.textAlign = 'left';
     }
   };

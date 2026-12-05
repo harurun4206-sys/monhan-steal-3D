@@ -36,7 +36,10 @@
         }
       },
       craftedCharms: [],
-      clearedQuests: []
+      craftedWeapons: [], // 生産解放済みの武器ID一覧
+      craftedArmors: [],  // 生産解放済みの防具ID一覧
+      clearedQuests: [],
+      materials: {} // { 'valzekt_hide': 3, 'valzekt_scale': 1, ... }
     }
   };
 
@@ -131,6 +134,15 @@
         if (!Array.isArray(SAVE.data.craftedCharms)) {
           SAVE.data.craftedCharms = [];
         }
+        if (!SAVE.data.materials || typeof SAVE.data.materials !== 'object') {
+          SAVE.data.materials = {};
+        }
+        if (!Array.isArray(SAVE.data.craftedWeapons)) {
+          SAVE.data.craftedWeapons = [];
+        }
+        if (!Array.isArray(SAVE.data.craftedArmors)) {
+          SAVE.data.craftedArmors = [];
+        }
         if (window.GAME_DB && typeof window.GAME_DB.registerArmor === 'function') {
           window.GAME_DB.registerArmor(SAVE.data.craftedCharms);
         }
@@ -197,6 +209,163 @@
       const dbIdx = window.GAME_DB.armors.findIndex(a => a.id === charmId);
       if (dbIdx >= 0) window.GAME_DB.armors.splice(dbIdx, 1);
     }
+    SAVE.save();
+    return true;
+  };
+
+  // モンスター定義から「皮・鱗・宝玉」の3種素材情報を自動生成
+  SAVE.getMonsterMaterialDefs = function (species) {
+    const DB = window.GAME_DB;
+    const mDef = DB && DB.monsters ? DB.monsters[species] : null;
+    if (!mDef || species === 'training_wyvern') return null;
+
+    // 名前から「〇〇竜」「〇〇獣」などの二つ名を除いた短縮名（例: "雷狼獣ヴァルゼクト" → "ヴァルゼクト"）を取得
+    const rawName = mDef.shortName || mDef.name || species;
+    const cleanName = rawName.includes('・')
+      ? rawName.split('・').pop()
+      : rawName.replace(/^[^\u30A0-\u30FFa-zA-Z0-9]+/, '') || rawName;
+    const custom = mDef.materialNames || {};
+
+    return {
+      species,
+      monsterName: mDef.name || species,
+      hide:  { id: `${species}_hide`,  name: custom.hide  || `${cleanName}の皮`,   rarity: 'common',   rate: 0.57 },
+      scale: { id: `${species}_scale`, name: custom.scale || `${cleanName}の鱗`,   rarity: 'uncommon', rate: 0.40 },
+      gem:   { id: `${species}_gem`,   name: custom.gem   || `${cleanName}の宝玉`, rarity: 'rare',     rate: 0.03 }
+    };
+  };
+
+  // 素材IDから表示名・レア度を取得
+  SAVE.getMaterialInfo = function (matId) {
+    const DB = window.GAME_DB;
+    if (DB && DB.monsters) {
+      for (const sp of Object.keys(DB.monsters)) {
+        const defs = SAVE.getMonsterMaterialDefs(sp);
+        if (!defs) continue;
+        if (defs.hide.id === matId) return defs.hide;
+        if (defs.scale.id === matId) return defs.scale;
+        if (defs.gem.id === matId) return defs.gem;
+      }
+    }
+    return { id: matId, name: matId, rarity: 'common', rate: 0 };
+  };
+
+  SAVE.getMaterialCount = function (matId) {
+    return (SAVE.data.materials && SAVE.data.materials[matId]) || 0;
+  };
+
+  SAVE.addMaterial = function (matId, count = 1) {
+    if (!SAVE.data.materials) SAVE.data.materials = {};
+    const add = Math.max(0, Math.floor(count || 0));
+    if (add <= 0) return;
+    SAVE.data.materials[matId] = (SAVE.data.materials[matId] || 0) + add;
+    SAVE.save();
+  };
+
+  // 素材消費判定（{ valzekt_hide: 2, valzekt_scale: 1 } のようなオブジェクトを受け取る）
+  SAVE.hasMaterials = function (reqMap) {
+    if (!reqMap) return true;
+    for (const [matId, need] of Object.entries(reqMap)) {
+      if (SAVE.getMaterialCount(matId) < need) return false;
+    }
+    return true;
+  };
+
+  SAVE.consumeMaterials = function (reqMap) {
+    if (!SAVE.hasMaterials(reqMap)) return false;
+    if (!SAVE.data.materials) SAVE.data.materials = {};
+    for (const [matId, need] of Object.entries(reqMap)) {
+      SAVE.data.materials[matId] = Math.max(0, (SAVE.data.materials[matId] || 0) - need);
+    }
+    SAVE.save();
+    return true;
+  };
+
+  // クエストクリア時のモンスター素材ドロップ抽選（1体につき4枠: 皮57% / 鱗40% / 宝玉3%）
+  SAVE.rollQuestMaterials = function (quest) {
+    if (!quest || !Array.isArray(quest.targets)) return [];
+    const summaryMap = new Map();
+
+    for (const t of quest.targets) {
+      const defs = SAVE.getMonsterMaterialDefs(t.species);
+      if (!defs) continue;
+
+      const slots = 4;
+      for (let i = 0; i < slots; i++) {
+        const r = Math.random();
+        let picked = defs.hide;
+        if (r < 0.03) {
+          picked = defs.gem;     // 3% 宝玉
+        } else if (r < 0.43) {
+          picked = defs.scale;   // 40% 鱗
+        } else {
+          picked = defs.hide;    // 57% 皮
+        }
+
+        SAVE.addMaterial(picked.id, 1);
+        const existing = summaryMap.get(picked.id);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          summaryMap.set(picked.id, {
+            id: picked.id,
+            name: picked.name,
+            rarity: picked.rarity,
+            count: 1
+          });
+        }
+      }
+    }
+
+    // レア度順（宝玉 → 鱗 → 皮）に並べて返す
+    const order = { rare: 0, uncommon: 1, common: 2 };
+    return Array.from(summaryMap.values()).sort((a, b) => (order[a.rarity] ?? 9) - (order[b.rarity] ?? 9));
+  };
+
+  // 武器を所持（生産済み or 初期装備）しているか
+  SAVE.isWeaponOwned = function (weapon) {
+    if (!weapon) return false;
+    if (!weapon.craft) return true; // レシピ無しの初期装備は最初から所持
+    if (window.GAME && window.GAME.devMode && window.GAME.devUnlockAll) return true;
+    return Array.isArray(SAVE.data.craftedWeapons) && SAVE.data.craftedWeapons.includes(weapon.id);
+  };
+
+  // 防具を所持（生産済み or 初期装備）しているか
+  SAVE.isArmorOwned = function (armor) {
+    if (!armor) return false;
+    if (!armor.craft) return true; // レシピ無しの初期装備・護石は最初から所持
+    if (window.GAME && window.GAME.devMode && window.GAME.devUnlockAll) return true;
+    return Array.isArray(SAVE.data.craftedArmors) && SAVE.data.craftedArmors.includes(armor.id);
+  };
+
+  // 武器の生産実行（ゼニー＋素材消費 → 所持リスト追加）
+  SAVE.craftWeapon = function (weapon) {
+    if (!weapon || !weapon.craft || SAVE.isWeaponOwned(weapon)) return false;
+    const costZ = Math.max(0, Math.floor(weapon.craft.zenny || 0));
+    const reqMats = weapon.craft.materials || {};
+    if ((SAVE.data.zenny || 0) < costZ) return false;
+    if (!SAVE.hasMaterials(reqMats)) return false;
+
+    SAVE.spendZenny(costZ);
+    SAVE.consumeMaterials(reqMats);
+    if (!Array.isArray(SAVE.data.craftedWeapons)) SAVE.data.craftedWeapons = [];
+    SAVE.data.craftedWeapons.push(weapon.id);
+    SAVE.save();
+    return true;
+  };
+
+  // 防具の生産実行（ゼニー＋素材消費 → 所持リスト追加）
+  SAVE.craftArmor = function (armor) {
+    if (!armor || !armor.craft || SAVE.isArmorOwned(armor)) return false;
+    const costZ = Math.max(0, Math.floor(armor.craft.zenny || 0));
+    const reqMats = armor.craft.materials || {};
+    if ((SAVE.data.zenny || 0) < costZ) return false;
+    if (!SAVE.hasMaterials(reqMats)) return false;
+
+    SAVE.spendZenny(costZ);
+    SAVE.consumeMaterials(reqMats);
+    if (!Array.isArray(SAVE.data.craftedArmors)) SAVE.data.craftedArmors = [];
+    SAVE.data.craftedArmors.push(armor.id);
     SAVE.save();
     return true;
   };

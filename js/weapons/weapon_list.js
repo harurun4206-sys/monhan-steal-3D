@@ -146,12 +146,4 @@
       }
     }
   ]);
-  // --- 【一時確認用】化け物テスト防具（確認後に削除OK） ---
-  DB.registerArmor([
-    { id: 'chk_head',  slot: 'head',  name: 'Check①', defense: 200 },
-    { id: 'chk_chest', slot: 'chest', name: 'Check②', defense: 200 },
-    { id: 'chk_arms',  slot: 'arms',  name: 'Check③', defense: 200 },
-    { id: 'chk_waist', slot: 'waist', name: 'Check④', defense: 200 },
-    { id: 'chk_legs',  slot: 'legs',  name: 'Check⑤', defense: 200 }
-  ]);
-})();
+  })();
