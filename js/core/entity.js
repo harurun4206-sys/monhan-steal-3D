@@ -1,13 +1,13 @@
 /**
  * entity.js
- * プレイヤー＆モンスターの生成・ステータス計算・3D空間共通物理演算
+ * プレイヤー＆モンスターの生成・ステータス計算・3D空間共通物理演算（360度TPSカメラ連動）
  */
 (function () {
   const ENTITY = window.ENTITY = {
     GRAVITY: 0.65,
     GROUND_Y: 470,
     WORLD_WIDTH: 1800,
-    WORLD_DEPTH: 260,
+    WORLD_DEPTH: 900, // 360度狩猟用に奥行きを拡大
     monsterUidCounter: 1
   };
 
@@ -40,7 +40,6 @@
       }
     }
 
-    // 発動スキル効果を適用
     for (const [skKey, totalLv] of Object.entries(stats.skillLevels)) {
       const skDef = DB.skills[skKey];
       if (!skDef) continue;
@@ -55,7 +54,7 @@
   };
 
   // プレイヤー生成
-  ENTITY.createPlayer = function (id, name, equipState, spawnX = 220, spawnZ = 0) {
+  ENTITY.createPlayer = function (id, name, equipState, spawnX = 520, spawnZ = 0) {
     const stats = ENTITY.computePlayerStats(equipState);
     const p = {
       id,
@@ -70,6 +69,7 @@
       vy: 0,
       vz: 0,
       facing: 1,
+      yaw: 0, // 360度3D向き（ラジアン）
       hp: stats.maxHp,
       maxHp: stats.maxHp,
       stamina: stats.maxStamina,
@@ -111,7 +111,36 @@
     }
   };
 
-  // ローカルプレイヤーの毎フレーム物理＆3D入力更新
+  // 既存武器の「左右ベース(facing)攻撃判定」を、プレイヤーの3D向き(yaw)へ自動回転投影するヘルパー
+  ENTITY.alignWeaponHitboxToYaw = function (p) {
+    const hb = p.attackHitbox;
+    if (!hb || hb._yawAligned) return;
+    hb._yawAligned = true;
+
+    const pCx = p.x + p.w / 2;
+    const pCz = p.z || 0;
+    const hbCx = hb.x + hb.w / 2;
+    const hbCz = hb.z || pCz;
+
+    // 武器が本来前に出そうとした距離（前方オフセット）
+    const forwardDist = Math.abs(hbCx - pCx) || (hb.w * 0.5 + 16);
+    const sideOffset = hbCz - pCz;
+
+    const cos = Math.cos(p.yaw);
+    const sin = Math.sin(p.yaw);
+
+    const newCx = pCx + cos * forwardDist - sin * sideOffset;
+    const newCz = pCz + sin * forwardDist + cos * sideOffset;
+
+    // 360度どの角度からでも当たりやすいように幅・奥行きの最大値をベースに調整
+    const span = Math.max(hb.w, hb.d || 70);
+    hb.w = span;
+    hb.d = span;
+    hb.x = newCx - hb.w / 2;
+    hb.z = newCz;
+  };
+
+  // ローカルプレイヤーの毎フレーム物理＆360度カメラ基準入力更新
   ENTITY.updateLocalPlayer = function (p, keys, ctx) {
     if (p.hp <= 0) return;
 
@@ -123,10 +152,52 @@
       p.stamina = Math.min(p.maxStamina, p.stamina + 0.35 * regenMult);
     }
 
+    // H(左)・I(右)・U(上)・N(下) キーによるカメラ回転（マウス操作と併用可能）
+    const R = window.RENDERER;
+    if (R) {
+      if (keys['KeyH']) { R.camYaw -= 0.045; R.targetYaw = null; }
+      if (keys['KeyI']) { R.camYaw += 0.045; R.targetYaw = null; }
+      if (keys['KeyU']) R.camPitch = Math.max(0.08, R.camPitch - 0.025);
+      if (keys['KeyN']) R.camPitch = Math.min(1.15, R.camPitch + 0.025);
+    }
+
+    // スキル「魔力循環」＆「修理」：1秒（60フレーム）ごとの自動回復
+    p.skillSecTimer = (p.skillSecTimer || 0) + 1;
+    if (p.skillSecTimer >= 60) {
+      p.skillSecTimer = 0;
+      const stats = p.computedStats || {};
+
+      if (stats.manaRegenPerSec > 0 && p.custom && p.custom.stf) {
+        const stf = p.custom.stf;
+        if (stf.mana < stf.maxMana) {
+          stf.mana = Math.min(stf.maxMana, stf.mana + stats.manaRegenPerSec);
+        }
+      }
+
+      if (stats.puppetRegenPerSec > 0 && p.custom && p.custom.pup && p.custom.pup.doll) {
+        const doll = p.custom.pup.doll;
+        if (doll.downTimer <= 0 && doll.hp > 0 && doll.hp < doll.maxHp) {
+          doll.hp = Math.min(doll.maxHp, doll.hp + stats.puppetRegenPerSec);
+        }
+      }
+    }
+
+    // 武器スクリプト実行前に、カメラ向きに応じて facing を同期（既存武器の向き判定互換用）
+    const camYaw = R ? R.camYaw : 0;
+    if (Math.abs(Math.cos(camYaw)) > 0.15) {
+      p.facing = Math.cos(camYaw) >= 0 ? 1 : -1;
+    }
+
     const wDef = window.GAME_DB.weaponTypes[p.weaponType];
     let handledByWeapon = false;
     if (wDef && typeof wDef.onUpdate === 'function') {
       handledByWeapon = !!wDef.onUpdate(p, ctx);
+    }
+
+    // 攻撃中の場合はカメラ正面方向へハンターを向け、攻撃判定も360度方向へ同期
+    if (p.attackHitbox) {
+      p.yaw = camYaw;
+      ENTITY.alignWeaponHitboxToYaw(p);
     }
 
     if (!handledByWeapon) {
@@ -135,21 +206,34 @@
         p.vz *= 0.7;
         p.attackHitbox = null;
       } else if (['idle', 'run', 'jump'].includes(p.state)) {
-        let moveX = 0;
-        let moveZ = 0;
-        if (keys['KeyA'] || keys['ArrowLeft']) moveX -= 1;
-        if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
-        if (keys['KeyW'] || keys['ArrowUp']) moveZ -= 1;
-        if (keys['KeyS'] || keys['ArrowDown']) moveZ += 1;
+        // カメラ向き基準の前後（W:前 / S:後ろ）・左右（A:左 / D:右）入力
+        let forward = 0;
+        let strafe = 0;
+        if (keys['KeyW']) forward += 1;
+        if (keys['KeyS']) forward -= 1;
+        if (keys['KeyD']) strafe += 1;
+        if (keys['KeyA']) strafe -= 1;
 
-        const speed = (wDef && wDef.moveSpeed) || 4.8;
-        if (moveX !== 0 || moveZ !== 0) {
-          const len = Math.hypot(moveX, moveZ);
-          const nx = moveX / len;
-          const nz = moveZ / len;
-          if (moveX !== 0) p.facing = moveX > 0 ? 1 : -1;
-          p.vx = nx * speed;
-          p.vz = nz * speed;
+        const speed = (wDef && wDef.moveSpeed) || 5.2;
+        if (forward !== 0 || strafe !== 0) {
+          const len = Math.hypot(forward, strafe);
+          const fNorm = forward / len;
+          const sNorm = strafe / len;
+
+          // カメラが向いている正面ベクトル (fwdX, fwdZ) と右手方向ベクトル (rightX, rightZ)
+          const fwdX = Math.cos(camYaw);
+          const fwdZ = Math.sin(camYaw);
+          const rightX = -Math.sin(camYaw);
+          const rightZ = Math.cos(camYaw);
+
+          const moveX = fwdX * fNorm + rightX * sNorm;
+          const moveZ = fwdZ * fNorm + rightZ * sNorm;
+
+          p.vx = moveX * speed;
+          p.vz = moveZ * speed;
+          p.yaw = Math.atan2(moveZ, moveX);
+          if (Math.abs(moveX) > 0.1) p.facing = moveX >= 0 ? 1 : -1;
+
           if (p.y >= ENTITY.GROUND_Y) p.state = 'run';
         } else {
           p.vx *= 0.72;
@@ -173,7 +257,7 @@
 
     // 重力＆3D座標反映（X・Y・Z）
     p.vy += ENTITY.GRAVITY;
-    p.x = Math.max(20, Math.min(ENTITY.WORLD_WIDTH - p.w - 20, p.x + p.vx));
+    p.x = Math.max(40, Math.min(ENTITY.WORLD_WIDTH - p.w - 40, p.x + p.vx));
     p.z = Math.max(-ENTITY.WORLD_DEPTH, Math.min(ENTITY.WORLD_DEPTH, (p.z || 0) + (p.vz || 0)));
     p.y += p.vy;
     if (p.y >= ENTITY.GROUND_Y) {
@@ -191,7 +275,7 @@
       maxHp: 800,
       w: 130,
       h: 95,
-      d: 65,
+      d: 75,
       weakness: {},
       staggerThreshold: 200,
       stunThreshold: 240
@@ -202,16 +286,17 @@
       uid: ++ENTITY.monsterUidCounter,
       species: def.species,
       name: def.name,
-      x: targetSpec.spawnX || 820,
+      x: targetSpec.spawnX || 1050,
       y: ENTITY.GROUND_Y,
       z: targetSpec.spawnZ || 0,
       w: def.w,
       h: def.h,
-      d: def.d || 65,
+      d: def.d || 75,
       vx: 0,
       vy: 0,
       vz: 0,
       facing: -1,
+      yaw: Math.PI,
       hp: maxHp,
       maxHp: maxHp,
       atkMult: targetSpec.atkMult || 1.0,
@@ -235,13 +320,12 @@
     return m;
   };
 
-  // モンスター毎フレーム更新（3D空間追跡対応）
+  // モンスター毎フレーム更新（3D空間追跡＋360度回転対応）
   ENTITY.updateMonster = function (m, players, ctx) {
     if (m.hp <= 0) return;
     if (m.flashTimer > 0) m.flashTimer--;
     ENTITY.updateStatuses(m);
 
-    // 拘束罠・凍結（speedMod.mult === 0）中はモーション・攻撃を完全停止！
     if (m.statuses.speedMod && m.statuses.speedMod.mult === 0) {
       m.vx = 0;
       m.vz = 0;
@@ -269,18 +353,27 @@
       handled = !!def.onUpdate(m, ctx);
     }
 
+    // 速度ベクトルまたはターゲット位置からモンスターの3D向き(yaw)を自動更新
+    if (Math.hypot(m.vx, m.vz) > 0.2) {
+      m.yaw = Math.atan2(m.vz, m.vx);
+    } else {
+      const near = ENTITY.findNearestTarget(m, players);
+      if (near) {
+        m.yaw = Math.atan2(near.dz, near.dx);
+      }
+    }
+
     // デフォルト3D追跡AI
     if (!handled) {
-      const target = players.find(p => p.hp > 0);
-      if (target) {
-        const dx = (target.x + target.w / 2) - (m.x + m.w / 2);
-        const dz = (target.z || 0) - (m.z || 0);
-        const dist = Math.hypot(dx, dz);
+      const near = ENTITY.findNearestTarget(m, players);
+      if (near) {
+        const { dx, dz, dist } = near;
         m.facing = dx >= 0 ? 1 : -1;
+        m.yaw = Math.atan2(dz, dx);
 
-        if (dist > 125) {
-          m.vx = (dx / dist) * 2.3;
-          m.vz = (dz / dist) * 2.0;
+        if (dist > 130) {
+          m.vx = (dx / dist) * 2.5;
+          m.vz = (dz / dist) * 2.5;
           m.attackHitbox = null;
         } else {
           m.vx = 0;
@@ -288,14 +381,17 @@
           m.stateTimer--;
           if (m.stateTimer <= 0) {
             m.stateTimer = 70;
+            const atkDist = m.w * 0.55 + 30;
+            const hx = (m.x + m.w / 2) + Math.cos(m.yaw) * atkDist - 40;
+            const hz = (m.z || 0) + Math.sin(m.yaw) * atkDist;
             m.attackHitbox = {
               swingId: window.COMBAT.nextSwingId(),
-              x: m.facing === 1 ? m.x + m.w - 10 : m.x - 60,
+              x: hx,
               y: m.y - m.h + 15,
-              z: m.z,
-              w: 70,
+              z: hz,
+              w: 80,
               h: m.h - 15,
-              d: 65,
+              d: 80,
               damage: 22
             };
           } else if (m.stateTimer < 55) {

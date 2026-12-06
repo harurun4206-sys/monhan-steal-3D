@@ -44,6 +44,25 @@
     return '✕';
   };
 
+  // モンスターの属性（weakness内で最も耐性が高い＝倍率が低い属性）を特定
+  COMBAT.getMonsterElement = function (monster) {
+    if (!monster) return 'none';
+    if (monster.element && monster.element !== 'none') return monster.element;
+    if (!monster.weakness) return 'none';
+
+    let minMult = 1.0;
+    let primaryElem = 'none';
+    for (const el of ['fire', 'water', 'thunder', 'ice', 'dragon']) {
+      if (monster.weakness[el] === undefined) continue;
+      const mult = COMBAT.resolveWeaknessMultiplier(monster.weakness[el]);
+      if (mult < minMult) {
+        minMult = mult;
+        primaryElem = el;
+      }
+    }
+    return primaryElem;
+  };
+
   COMBAT.nextSwingId = function () {
     return COMBAT.swingIdCounter++;
   };
@@ -88,7 +107,12 @@
     const doll = hitbox.useDollStats && player.custom && player.custom.pup ? player.custom.pup.doll : null;
     const atkBuff = player.statuses && player.statuses.puppetAtkUp ? player.statuses.puppetAtkUp.value : 0;
 
-    let rawAtk = (doll ? doll.attack : wpn.attack) + stats.attackBonus + atkBuff;
+    // 逆恨み：自身のHPが50%以下の時のみ攻撃力ボーナス加算
+    const isHpHalfOrLess = (player.maxHp > 0) && (player.hp <= player.maxHp * 0.5);
+    const resentmentBonus = (isHpHalfOrLess && stats.resentmentAtkBonus) ? stats.resentmentAtkBonus : 0;
+
+    const baseWeaponAtk = doll ? doll.attack : wpn.attack;
+    let flatAtkBonus = (stats.attackBonus || 0) + atkBuff + resentmentBonus;
     let affinity = (wpn.affinity || 0) + stats.affinityBonus;
     let elemType = doll ? (doll.element || 'none') : (wpn.element || 'none');
     let elemVal = doll ? (doll.elementValue || 0) : (wpn.elementValue || 0);
@@ -101,7 +125,7 @@
       const mod = wType.onHitMonster(player, monster, hitbox);
       if (mod) {
         if (typeof mod.mult === 'number') customMult *= mod.mult;
-        if (typeof mod.addAtk === 'number') rawAtk += mod.addAtk;
+        if (typeof mod.addAtk === 'number') flatAtkBonus += mod.addAtk;
         if (typeof mod.addAffinity === 'number') affinity += mod.addAffinity;
         if (mod.forceCrit) forceCrit = true;
         if (mod.elemType) elemType = mod.elemType;
@@ -113,8 +137,21 @@
     const isCrit = forceCrit || (Math.random() * 100 < Math.max(0, Math.min(100, affinity)));
     const critMult = isCrit ? (stats.critMultiplier || 1.25) : 1.0;
 
+    // フルチャージ：自身のスタミナが最大の時のみ、会心時に「元の武器基礎攻撃力 × 加算倍率」を上乗せ
+    const maxStam = player.maxStamina || (stats.maxStamina || 100);
+    const isStaminaFull = (player.stamina !== undefined) && (player.stamina >= maxStam - 0.01);
+    const fullChargeAddMult = (isCrit && isStaminaFull && stats.fullChargeCritAddMult) ? stats.fullChargeCritAddMult : 0;
+
+    // 不屈：力尽きた回数（GAME.carts）に応じて攻撃力倍率アップ
+    const carts = (window.GAME && typeof window.GAME.carts === 'number') ? window.GAME.carts : 0;
+    const fortifyAtkMult = (carts > 0 && stats.fortifyAtkMultPerCart)
+      ? (1 + stats.fortifyAtkMultPerCart * carts)
+      : 1.0;
+
     const mv = hitbox.mv || 25;
-    const physDmg = (rawAtk * (mv / 100)) * critMult * customMult;
+    // 元の武器基礎攻撃力には（超会心倍率 + フルチャージ加算倍率）を適用し、鬼人薬等の固定加算分は等倍で足す
+    const effectiveAtk = ((baseWeaponAtk * (critMult + fullChargeAddMult)) + flatAtkBonus) * fortifyAtkMult;
+    const physDmg = (effectiveAtk * (mv / 100)) * customMult;
 
     let elemDmg = 0;
     if (elemType !== 'none' && elemVal > 0) {
@@ -232,6 +269,15 @@
           }
 
           COMBAT.hitstopTimer = hb.hitstop || 3;
+
+          // 修理Lv3：モンスターにダメージを与えるごとに傀儡HP回復
+          const onHitDollHeal = p.computedStats && p.computedStats.puppetHealOnHit;
+          if (onHitDollHeal > 0 && p.custom && p.custom.pup && p.custom.pup.doll) {
+            const doll = p.custom.pup.doll;
+            if (doll.downTimer <= 0 && doll.hp > 0 && doll.hp < doll.maxHp) {
+              doll.hp = Math.min(doll.maxHp, doll.hp + onHitDollHeal);
+            }
+          }
 
           const wpn = window.GAME_DB.weapons.find(w => w.id === p.weaponId);
           const elemType = (wpn && wpn.element !== 'none') ? wpn.element : 'none';
@@ -373,8 +419,22 @@
           p.invulnTimer = 45;
 
           const defBuff = p.statuses && p.statuses.puppetDefUp ? p.statuses.puppetDefUp.value : 0;
-          const def = ((p.computedStats && p.computedStats.defense) || 10) + defBuff;
+          const carts = (window.GAME && typeof window.GAME.carts === 'number') ? window.GAME.carts : 0;
+          const fortifyDef = (carts > 0 && p.computedStats && p.computedStats.fortifyDefPerCart)
+            ? (p.computedStats.fortifyDefPerCart * carts)
+            : 0;
+          const def = ((p.computedStats && p.computedStats.defense) || 10) + defBuff + fortifyDef;
           let raw = (hb.damage || 20) * (m.atkMult || 1.0);
+
+          // 属性耐性スキルによる軽減（攻撃元のモンスター属性に対応）
+          const mElem = COMBAT.getMonsterElement(m);
+          const elemReduce = (mElem !== 'none' && p.computedStats && p.computedStats.elemResReduction)
+            ? (p.computedStats.elemResReduction[mElem] || 0)
+            : 0;
+          if (elemReduce > 0) {
+            raw *= (1 - elemReduce);
+          }
+
           if (p.isGuarding) {
             raw *= (p.guardReduction !== undefined ? p.guardReduction : 0.35);
             window.SOUND.playSE('guard');

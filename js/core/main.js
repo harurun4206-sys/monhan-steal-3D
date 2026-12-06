@@ -329,15 +329,47 @@
     const p = GAME.villagePlayer;
     if (!p) return;
 
+    // 視点操作キー（H:左 / N:下 / U:上 / I:右）の里でのサポート
+    const R = window.RENDERER;
+    if (R) {
+      if (GAME.keys['KeyH']) { R.camYaw -= 0.045; R.targetYaw = null; }
+      if (GAME.keys['KeyI']) { R.camYaw += 0.045; R.targetYaw = null; }
+      if (GAME.keys['KeyU']) R.camPitch = Math.max(0.08, R.camPitch - 0.025);
+      if (GAME.keys['KeyN']) R.camPitch = Math.min(1.15, R.camPitch + 0.025);
+    }
+
+    // カメラが向いている方向を前として W:前 / S:後ろ / A:左 / D:右 で移動
     const speed = 5.2;
+    let forward = 0;
+    let strafe = 0;
+    if (GAME.keys['KeyW']) forward += 1;
+    if (GAME.keys['KeyS']) forward -= 1;
+    if (GAME.keys['KeyD']) strafe += 1;
+    if (GAME.keys['KeyA']) strafe -= 1;
+
+    const camYaw = (R && typeof R.camYaw === 'number') ? R.camYaw : -Math.PI / 2;
     let vx = 0;
     let vz = 0;
-    if (GAME.keys['KeyA'] || GAME.keys['ArrowLeft'])  vx -= speed;
-    if (GAME.keys['KeyD'] || GAME.keys['ArrowRight']) vx += speed;
-    if (GAME.keys['KeyW'] || GAME.keys['ArrowUp'])    vz -= speed * 0.85;
-    if (GAME.keys['KeyS'] || GAME.keys['ArrowDown'])  vz += speed * 0.85;
 
-    if (vx !== 0) p.facing = vx > 0 ? 1 : -1;
+    if (forward !== 0 || strafe !== 0) {
+      const len = Math.hypot(forward, strafe);
+      const fNorm = forward / len;
+      const sNorm = strafe / len;
+
+      const fwdX = Math.cos(camYaw);
+      const fwdZ = Math.sin(camYaw);
+      const rightX = -Math.sin(camYaw);
+      const rightZ = Math.cos(camYaw);
+
+      vx = (fwdX * fNorm + rightX * sNorm) * speed;
+      vz = (fwdZ * fNorm + rightZ * sNorm) * speed;
+
+      p.yaw = Math.atan2(vz, vx);
+      if (Math.abs(vx) > 0.1) p.facing = vx > 0 ? 1 : -1;
+    }
+
+    p.vx = vx;
+    p.vz = vz;
     p.x = Math.max(120, Math.min(1150, p.x + vx));
     p.z = Math.max(-160, Math.min(210, (p.z || 0) + vz));
     p.state = (vx !== 0 || vz !== 0) ? 'run' : 'idle';
@@ -411,6 +443,9 @@
   function switchScreen(name) {
     GAME.currentScreen = name;
     const is3DView = (name === 'battle' || name === 'village');
+    if (!is3DView && GAME.state === 'village') {
+      GAME.state = 'menu';
+    }
     document.body.classList.toggle('in-battle', name === 'battle');
     document.querySelectorAll('.screen').forEach(el => el.classList.remove('active'));
 
@@ -1262,7 +1297,7 @@
       }
     }
 
-    // 必要素材バッジHTML生成ヘルパー
+    // 必要素材バッジHTML生成ヘルパー（スリム版）
     const buildReqHtml = (craft) => {
       const costZ = craft.zenny || 0;
       const enoughZ = curZenny >= costZ;
@@ -1272,17 +1307,17 @@
         const have = window.SAVE.getMaterialCount(matId);
         const ok = have >= need;
         return `
-          <div style="display:flex; justify-content:space-between; font-size:0.8rem; padding:3px 8px; border-radius:4px; background:rgba(15,23,42,0.7); border:1px solid ${ok ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.35)'};">
-            <span style="color:${info.rarity === 'rare' ? '#fde047' : '#e2e8f0'};">${info.rarity === 'rare' ? '💎 ' : ''}${info.name}</span>
-            <span style="font-weight:bold; color:${ok ? '#4ade80' : '#f87171'};">${have} / ${need}</span>
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.74rem; padding:2px 6px; border-radius:4px; background:rgba(15,23,42,0.75); border:1px solid ${ok ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.35)'};">
+            <span style="color:${info.rarity === 'rare' ? '#fde047' : '#e2e8f0'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${info.rarity === 'rare' ? '💎' : ''}${info.name}</span>
+            <span style="font-weight:bold; color:${ok ? '#4ade80' : '#f87171'}; margin-left:4px; white-space:nowrap;">${have}/${need}</span>
           </div>
         `;
       }).join('');
 
       return `
-        <div style="margin-top:8px; padding-top:8px; border-top:1px solid #293245; display:flex; flex-direction:column; gap:4px;">
-          <div style="display:flex; justify-content:space-between; font-size:0.82rem;">
-            <span style="color:#94a3b8;">生産費用</span>
+        <div style="margin-top:6px; padding-top:6px; border-top:1px solid #293245; display:flex; flex-direction:column; gap:3px;">
+          <div style="display:flex; justify-content:space-between; font-size:0.75rem;">
+            <span style="color:#94a3b8;">費用</span>
             <span style="font-weight:bold; color:${enoughZ ? '#fde68a' : '#f87171'};">${costZ.toLocaleString()} z</span>
           </div>
           ${matRows}
@@ -1295,7 +1330,7 @@
     if (GAME.smithTab === 'weapon') {
       const craftables = DB.weapons.filter(w => w.craft && (GAME.smithWpnFilter === 'all' || w.type === GAME.smithWpnFilter));
       if (craftables.length === 0) {
-        listEl.innerHTML = `<div style="color:#94a3b8; padding:16px;">現在このカテゴリの生産可能武器はありません。新しい武器レシピを追加するとここに表示されます！</div>`;
+        listEl.innerHTML = `<div style="color:#94a3b8; padding:12px; grid-column:1/-1;">現在このカテゴリの生産可能武器はありません。新しい武器レシピを追加するとここに表示されます！</div>`;
         return;
       }
 
@@ -1307,24 +1342,25 @@
 
         const card = document.createElement('div');
         card.className = 'quest-card';
+        card.style.padding = '10px 11px';
+        card.style.gap = '6px';
         card.style.borderColor = owned ? '#22c55e' : (canCraft ? '#f59e0b' : '#334155');
         card.innerHTML = `
           <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <span class="quest-vol">${wType ? wType.label : w.type}</span>
-              ${owned ? `<span style="font-size:0.76rem; font-weight:bold; color:#4ade80;">✅ 生産済み</span>` : ''}
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+              <span class="quest-vol" style="font-size:0.72rem;">${wType ? wType.label : w.type}</span>
+              ${owned ? `<span style="font-size:0.7rem; font-weight:bold; color:#4ade80;">✅ 済</span>` : ''}
             </div>
-            <div class="quest-title" style="margin-top:4px;">${w.name}</div>
-            <div style="font-size:0.84rem; color:#cbd5e1; margin:4px 0;">
-              攻撃力 <strong>${w.attack}</strong> ／ <span style="color:${elemInfo.color}; font-weight:bold;">${elemInfo.label}${w.elementValue ? ' ' + w.elementValue : ''}</span> ／ 会心 ${w.affinity || 0}%
+            <div class="quest-title" style="margin-top:2px; font-size:0.95rem;">${w.name}</div>
+            <div style="font-size:0.76rem; color:#cbd5e1; margin-top:3px; line-height:1.35;">
+              攻<strong>${w.attack}</strong> / <span style="color:${elemInfo.color}; font-weight:bold;">${elemInfo.label}${w.elementValue ? w.elementValue : ''}</span> / 会${w.affinity || 0}%
             </div>
-            ${w.desc ? `<div style="font-size:0.78rem; color:#94a3b8;">${w.desc}</div>` : ''}
             ${buildReqHtml(w.craft)}
           </div>
-          <div style="margin-top:10px; display:flex; gap:6px;">
+          <div style="margin-top:6px; display:flex;">
             ${owned
-              ? `<button class="btn small" data-act="equip-now" style="flex:1; border-color:#38bdf8; color:#7dd3fc;">⚔️ この武器を装備する</button>`
-              : `<button class="btn primary" data-act="craft" style="flex:1;" ${canCraft ? '' : 'disabled'}>${canCraft ? '🔨 生産する' : '素材・ゼニー不足'}</button>`
+              ? `<button class="btn small" data-act="equip-now" style="flex:1; padding:5px 6px; font-size:0.76rem; border-color:#38bdf8; color:#7dd3fc;">⚔️ 装備する</button>`
+              : `<button class="btn primary" data-act="craft" style="flex:1; padding:5px 6px; font-size:0.76rem;" ${canCraft ? '' : 'disabled'}>${canCraft ? '🔨 生産する' : '素材・費用不足'}</button>`
             }
           </div>
         `;
@@ -1356,7 +1392,7 @@
       const slotNames = { head: '頭防具', chest: '胴防具', arms: '腕防具', waist: '腰防具', legs: '脚防具' };
       const craftables = DB.armors.filter(a => a.craft && a.slot !== 'charm' && (!a.devOnly || GAME.devMode) && (GAME.smithArmFilter === 'all' || a.slot === GAME.smithArmFilter));
       if (craftables.length === 0) {
-        listEl.innerHTML = `<div style="color:#94a3b8; padding:16px;">現在この部位の生産可能防具はありません。新しい防具レシピを追加するとここに表示されます！</div>`;
+        listEl.innerHTML = `<div style="color:#94a3b8; padding:12px; grid-column:1/-1;">現在この部位の生産可能防具はありません。新しい防具レシピを追加するとここに表示されます！</div>`;
         return;
       }
 
@@ -1369,23 +1405,25 @@
 
         const card = document.createElement('div');
         card.className = 'quest-card';
+        card.style.padding = '10px 11px';
+        card.style.gap = '6px';
         card.style.borderColor = owned ? '#22c55e' : (canCraft ? '#f59e0b' : '#334155');
         card.innerHTML = `
           <div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <span class="quest-vol">${slotNames[a.slot] || a.slot}</span>
-              ${owned ? `<span style="font-size:0.76rem; font-weight:bold; color:#4ade80;">✅ 生産済み</span>` : ''}
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+              <span class="quest-vol" style="font-size:0.72rem;">${slotNames[a.slot] || a.slot}</span>
+              ${owned ? `<span style="font-size:0.7rem; font-weight:bold; color:#4ade80;">✅ 済</span>` : ''}
             </div>
-            <div class="quest-title" style="margin-top:4px;">${a.name}</div>
-            <div style="font-size:0.84rem; color:#cbd5e1; margin:4px 0;">
-              防御力 <strong>+${a.defense}</strong> ／ <span style="color:#7dd3fc; font-weight:bold;">${skText}</span>
+            <div class="quest-title" style="margin-top:2px; font-size:0.95rem;">${a.name}</div>
+            <div style="font-size:0.76rem; color:#cbd5e1; margin-top:3px; line-height:1.35;">
+              防御 <strong>+${a.defense}</strong><br><span style="color:#7dd3fc; font-weight:bold;">${skText}</span>
             </div>
             ${buildReqHtml(a.craft)}
           </div>
-          <div style="margin-top:10px; display:flex; gap:6px;">
+          <div style="margin-top:6px; display:flex;">
             ${owned
-              ? `<button class="btn small" data-act="equip-now" style="flex:1; border-color:#38bdf8; color:#7dd3fc;">🛡️ この防具を装備する</button>`
-              : `<button class="btn primary" data-act="craft" style="flex:1;" ${canCraft ? '' : 'disabled'}>${canCraft ? '🔨 生産する' : '素材・ゼニー不足'}</button>`
+              ? `<button class="btn small" data-act="equip-now" style="flex:1; padding:5px 6px; font-size:0.76rem; border-color:#38bdf8; color:#7dd3fc;">🛡️ 装備する</button>`
+              : `<button class="btn primary" data-act="craft" style="flex:1; padding:5px 6px; font-size:0.76rem;" ${canCraft ? '' : 'disabled'}>${canCraft ? '🔨 生産する' : '素材・費用不足'}</button>`
             }
           </div>
         `;
@@ -2492,7 +2530,6 @@
         return;
       }
       if (
-        GAME.state === 'menu' &&
         GAME.currentScreen === 'quest' &&
         e.shiftKey &&
         GAME.keys['KeyH'] &&

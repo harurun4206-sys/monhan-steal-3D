@@ -358,6 +358,38 @@
   });
 
   // =========================================================================
+  // カメラ視点基準の移動・向き変換ヘルパー（全武器種・傀儡共通）
+  // =========================================================================
+  function getCameraRelativeVec(mx, mz) {
+    const len = Math.hypot(mx, mz);
+    if (len < 0.001) return { vx: 0, vz: 0, facing: null, yaw: 0, active: false };
+    const nx = mx / len;
+    const nz = mz / len;
+
+    // RENDERERのカメラ水平角度を取得（未定義時は0＝正面奥向き）
+    const r = window.RENDERER || {};
+    const camYaw = (typeof r.cameraYaw === 'number') ? r.cameraYaw
+      : (typeof r.cameraAngle === 'number') ? r.cameraAngle
+      : (r.cameraOrbit && typeof r.cameraOrbit.theta === 'number') ? r.cameraOrbit.theta
+      : 0;
+
+    // カメラが向いている方向を「W（前）」としてワールドの(vx, vz)に変換
+    const cos = Math.cos(camYaw);
+    const sin = Math.sin(camYaw);
+    const vx = nx * cos - nz * sin;
+    const vz = nx * sin + nz * cos;
+    const yaw = Math.atan2(-vz, vx);
+
+    return {
+      vx,
+      vz,
+      facing: Math.abs(vx) > 0.05 ? (vx > 0 ? 1 : -1) : null,
+      yaw,
+      active: true
+    };
+  }
+
+  // =========================================================================
   // 2. 傀儡 (puppet)
   // =========================================================================
   function getDollSpec(p) {
@@ -421,6 +453,7 @@
           vy: 0,
           vz: 0,
           facing: 1,
+          yaw: 0,
           hp: spec.maxHp,
           maxHp: spec.maxHp,
           defense: spec.defense,
@@ -475,22 +508,32 @@
           pup.beamStep = (step + 1) % 3;
           pup.comboResetTimer = 65;
 
+          const dirX = Math.cos(doll.yaw || (doll.facing === 1 ? 0 : Math.PI));
+          const dirZ = -Math.sin(doll.yaw || (doll.facing === 1 ? 0 : Math.PI));
+
           doll.state = 'doll_beam';
           doll.stateTimer = step === 2 ? 22 : 16;
-          doll.vx = -doll.facing * (step === 2 ? 3.5 : 1.5);
+          doll.vx = -dirX * (step === 2 ? 3.5 : 1.5);
+          doll.vz = -dirZ * (step === 2 ? 3.5 : 1.5);
           doll.beamVisualTimer = 14;
           doll.beamLength = [260, 310, 380][step];
           doll.beamColor = step === 2 ? '#7dd3fc' : '#38bdf8';
 
-          const beamW = doll.beamLength;
+          // 向いている方向（360度）へビーム判定を展開
+          const beamLen = doll.beamLength;
+          const cx = doll.x + doll.w / 2 + dirX * (beamLen * 0.5);
+          const cz = (doll.z || 0) + dirZ * (beamLen * 0.5);
+          const spanX = Math.max(95, Math.abs(dirX) * beamLen + 45);
+          const spanZ = Math.max(95, Math.abs(dirZ) * beamLen + 45);
+
           p.attackHitbox = {
             swingId: window.COMBAT.nextSwingId(),
-            x: doll.facing === 1 ? doll.x + doll.w - 15 : doll.x - beamW + 15,
+            x: cx - spanX / 2,
             y: doll.y + 10,
-            z: doll.z,
-            w: beamW + 15,
+            z: cz,
+            w: spanX,
             h: 85,
-            d: 105,
+            d: spanZ,
             mv: [26, 36, 52][step],
             stagger: [18, 25, 38][step],
             tag: 'doll_beam',
@@ -571,14 +614,22 @@
           if (typeof spec.onUltimate === 'function') {
             spec.onUltimate(p, doll, ctx);
           } else {
+            const dirX = Math.cos(doll.yaw || (doll.facing === 1 ? 0 : Math.PI));
+            const dirZ = -Math.sin(doll.yaw || (doll.facing === 1 ? 0 : Math.PI));
+            const beamLen = 460;
+            const cx = doll.x + doll.w / 2 + dirX * (beamLen * 0.5);
+            const cz = (doll.z || 0) + dirZ * (beamLen * 0.5);
+            const spanX = Math.max(120, Math.abs(dirX) * beamLen + 60);
+            const spanZ = Math.max(120, Math.abs(dirZ) * beamLen + 60);
+
             p.attackHitbox = {
               swingId: window.COMBAT.nextSwingId(),
-              x: doll.facing === 1 ? doll.x + doll.w - 20 : doll.x - 460 + 20,
+              x: cx - spanX / 2,
               y: doll.y + 15,
-              z: doll.z,
-              w: 480,
+              z: cz,
+              w: spanX,
               h: 115,
-              d: 130,
+              d: spanZ,
               mv: 145,
               stagger: 90,
               tag: 'doll_ult',
@@ -632,11 +683,14 @@
             if (keys['KeyW'] || keys['ArrowUp']) mz -= 1;
             if (keys['KeyS'] || keys['ArrowDown']) mz += 1;
             const speed = 5.4;
-            if (mx !== 0 || mz !== 0) {
-              const len = Math.hypot(mx, mz);
-              if (mx !== 0) doll.facing = mx > 0 ? 1 : -1;
-              doll.vx = (mx / len) * speed;
-              doll.vz = (mz / len) * speed;
+
+            // ★ プレイヤーと同じカメラ視点基準で移動方向と向きを計算！
+            const camDir = getCameraRelativeVec(mx, mz);
+            if (camDir.active) {
+              if (camDir.facing !== null) doll.facing = camDir.facing;
+              doll.yaw = camDir.yaw;
+              doll.vx = camDir.vx * speed;
+              doll.vz = camDir.vz * speed;
               if (doll.y >= ctx.GROUND_Y) doll.state = 'run';
             } else {
               doll.vx *= 0.72;
@@ -663,6 +717,7 @@
           doll.vx = (targetX - doll.x) * 0.1;
           doll.vz = (targetZ - doll.z) * 0.1;
           doll.facing = p.facing;
+          doll.yaw = p.facing === 1 ? 0 : Math.PI;
           doll.state = 'idle';
         }
 
@@ -778,7 +833,8 @@
         dGroup.rotation.z = 0;
         dGroup.position.y += Math.sin(Date.now() * 0.008) * 0.12;
       }
-      dGroup.rotation.y = doll.facing === 1 ? 0 : Math.PI;
+      // 360度の進行方向に人形モデルとビームを回転させる
+      dGroup.rotation.y = (typeof doll.yaw === 'number') ? doll.yaw : (doll.facing === 1 ? 0 : Math.PI);
 
       const beamMesh = dGroup.getObjectByName('dollBeam');
       if (beamMesh) {
@@ -2140,6 +2196,13 @@
               mv: pr.mv, stagger: pr.stagger, stun: pr.stun, tag: pr.tag
             };
             const res = window.COMBAT.calcPlayerDamage(p, m, tempHb);
+            const onHitDollHeal = p.computedStats && p.computedStats.puppetHealOnHit;
+            if (onHitDollHeal > 0 && p.custom && p.custom.pup && p.custom.pup.doll) {
+              const doll = p.custom.pup.doll;
+              if (doll.downTimer <= 0 && doll.hp > 0 && doll.hp < doll.maxHp) {
+                doll.hp = Math.min(doll.maxHp, doll.hp + onHitDollHeal);
+              }
+            }
             const hz = m.z || 0;
             window.SOUND.playSE(res.isCrit ? 'crit' : 'hit');
             window.COMBAT.addText(`${res.damage}${res.isCrit ? '!' : ''}`, m.x + m.w / 2, m.y - m.h * 0.5, pr.color, res.isCrit ? 22 : 18, hz);
